@@ -3,6 +3,12 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.8] - 2026-12-05
+
+### Bug fixes
+
+- **workbench**: Finder lists Tiny VSC under Open With for text and source files, including TypeScript, Rust, Go and other code that macOS does not see as text. 0.1.7 only claimed every file in general, which Finder leaves out of the list
+
 ## [0.1.7] - 2026-12-05
 
 ### Features
