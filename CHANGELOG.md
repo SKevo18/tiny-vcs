@@ -3,6 +3,14 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.3] - 2026-12-05
+
+### Features
+
+- **gitlens**: A Copy As submenu in the explorer, on tabs and in the editor copies remote links to the file at the commit or the branch, to the repository and to the commit, or the commit's SHA or message. Links from the editor point at the selected lines and columns. GitHub, GitLab, Bitbucket, Gitea, Azure DevOps and sourcehut remotes are supported
+- **editor**: Right-clicking the line numbers opens a menu with the same copy actions for that line, and extensions can add to it through `editor/lineNumber/context`
+- **editor**: Copy Relative Path with Range copies a path like `src/a.ts:10:5-12:8`
+
 ## [0.1.2] - 2026-12-05
 
 ### Features
