@@ -87,16 +87,36 @@ export function parseChord(text: string): string | undefined {
         }
     }
     const scan = /^\[(\w+)\]$/.exec(text.split('+').pop() ?? '');
-    if (scan) key = keyFromCode(scan[1]) ?? scan[1].toLowerCase();
+    // A letter scan code names the physical key, which differs from the letter on layouts like QWERTZ, so it keeps its own form.
+    if (scan) key = /^Key[A-Z]$/.test(scan[1]) ? `[${scan[1].toLowerCase()}]` : (keyFromCode(scan[1]) ?? scan[1].toLowerCase());
     key = KEY_ALIASES[key] ?? key;
     if (!key || ['ctrl', 'shift', 'alt', 'cmd', 'meta', 'mod'].includes(key)) return undefined;
     return canonical(ctrl, shift, alt, meta, key);
 }
 
+/**
+ * The key a press means. Letters follow the keyboard layout, so `cmd+z` is the key labelled Z on a QWERTZ keyboard
+ * too, like in VS Code. Other keys, and letters typed with Option or on non-Latin layouts, go by their position.
+ */
+function keyFromEvent(event: KeyboardEvent): string {
+    const letter = event.key.length === 1 ? event.key.toLowerCase() : '';
+    if (letter >= 'a' && letter <= 'z') return letter;
+    return keyFromCode(event.code) ?? event.key.toLowerCase();
+}
+
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn']);
+
 export function chordFromEvent(event: KeyboardEvent): string | undefined {
-    if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Fn'].includes(event.key)) return undefined;
-    const key = keyFromCode(event.code) ?? event.key.toLowerCase();
-    return canonical(event.ctrlKey, event.shiftKey, event.altKey, event.metaKey, key);
+    if (MODIFIER_KEYS.has(event.key)) return undefined;
+    return canonical(event.ctrlKey, event.shiftKey, event.altKey, event.metaKey, keyFromEvent(event));
+}
+
+/** The chords a key press can match. The first one goes by the letter, the second one by the physical key for `[KeyY]` bindings. */
+export function chordsFromEvent(event: KeyboardEvent): string[] {
+    const chord = chordFromEvent(event);
+    if (!chord) return [];
+    const scan = /^Key([A-Z])$/.exec(event.code);
+    return scan ? [chord, canonical(event.ctrlKey, event.shiftKey, event.altKey, event.metaKey, `[key${scan[1].toLowerCase()}]`)] : [chord];
 }
 
 const MAC_SYMBOLS: Record<string, string> = { ctrl: '⌃', shift: '⇧', alt: '⌥', meta: '⌘' };
@@ -106,7 +126,7 @@ const KEY_LABELS: Record<string, string> = { enter: '↵', escape: 'Esc', backsp
 export function chordLabel(chord: string): string {
     const parts = chord.split('+');
     const key = parts.pop() ?? '';
-    const keyLabel = KEY_LABELS[key] ?? (key.length === 1 ? key.toUpperCase() : key.replace(/^f(\d+)$/, 'F$1'));
+    const keyLabel = KEY_LABELS[key] ?? /^\[key([a-z])\]$/.exec(key)?.[1].toUpperCase() ?? (key.length === 1 ? key.toUpperCase() : key.replace(/^f(\d+)$/, 'F$1'));
     if (isMac) return `${parts.map((p) => MAC_SYMBOLS[p] ?? p).join('')}${keyLabel}`;
     const names: Record<string, string> = { ctrl: 'Ctrl', shift: 'Shift', alt: 'Alt', meta: 'Win' };
     return [...parts.map((p) => names[p] ?? p), keyLabel].join('+');
@@ -198,17 +218,17 @@ function clearPending() {
 
 function handleKeydown(event: KeyboardEvent) {
     if (event.isComposing) return;
-    const chord = chordFromEvent(event);
-    if (!chord) return;
-    const sequence = pending ? `${pending} ${chord}` : chord;
+    const chords = chordsFromEvent(event);
+    if (chords.length === 0) return;
+    const sequences = chords.map((chord) => (pending ? `${pending} ${chord}` : chord));
     const active = resolved.filter((r) => evaluateWhen(r.when));
-    const exact = active.findLast((r) => r.chords.join(' ') === sequence);
-    const prefix = !pending && active.some((r) => r.chords.length > 1 && r.chords[0] === chord);
+    const exact = active.findLast((r) => sequences.includes(r.chords.join(' ')));
+    const prefix = pending ? undefined : chords.find((chord) => active.some((r) => r.chords.length > 1 && r.chords[0] === chord));
     if (prefix && !exact) {
         event.preventDefault();
         event.stopPropagation();
-        pending = chord;
-        setPendingChord(chordLabel(chord));
+        pending = prefix;
+        setPendingChord(chordLabel(prefix));
         clearTimeout(pendingTimer);
         pendingTimer = setTimeout(clearPending, 3000);
         return;
@@ -223,7 +243,7 @@ function handleKeydown(event: KeyboardEvent) {
         event.preventDefault();
         event.stopPropagation();
     } else {
-        const edit = TEXT_FIELD_EDITS.get(chord);
+        const edit = TEXT_FIELD_EDITS.get(chords[0]);
         if (!edit || !nativeTextField(event.target)) return;
         event.preventDefault();
         event.stopPropagation();

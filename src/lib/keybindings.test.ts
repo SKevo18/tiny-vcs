@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { evaluateWhen, setContext } from './context';
-import { chordFromEvent, chordLabel, keybindingFor, parseChord, parseKeybindingsJson, registerDefaultKeybindings, setUserKeybindings } from './keybindings';
+import { chordFromEvent, chordLabel, chordsFromEvent, keybindingFor, parseChord, parseKeybindingsJson, registerDefaultKeybindings, setUserKeybindings } from './keybindings';
 
 function keyEvent(init: Partial<KeyboardEvent>): KeyboardEvent {
     return { key: '', code: '', ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...init } as KeyboardEvent;
@@ -14,17 +14,24 @@ describe('parseChord', () => {
 
     test('understands scan code keys like the user keybinding alt+[Period]', () => {
         expect(parseChord('alt+[Period]')).toBe('alt+.');
-        expect(parseChord('ctrl+[KeyA]')).toBe('ctrl+a');
+        expect(parseChord('ctrl+[KeyA]')).toBe('ctrl+[keya]');
     });
 
     test('rejects modifier-only bindings', () => {
         expect(parseChord('ctrl+cmd')).toBeUndefined();
     });
 
-    test('matches keyboard events by physical key', () => {
+    test('matches letters by the keyboard layout and other keys by position', () => {
         expect(chordFromEvent(keyEvent({ key: 'π', code: 'KeyP', altKey: true }))).toBe('alt+p');
         expect(chordFromEvent(keyEvent({ key: 'Shift', code: 'ShiftLeft', shiftKey: true }))).toBeUndefined();
         expect(chordFromEvent(keyEvent({ key: 'Enter', code: 'Enter', shiftKey: true }))).toBe('shift+enter');
+        expect(chordFromEvent(keyEvent({ key: '+', code: 'Digit1', metaKey: true }))).toBe('meta+1');
+    });
+
+    test('on a QWERTZ keyboard the key labelled Z is cmd+z, and [KeyY] still names its position', () => {
+        expect(chordsFromEvent(keyEvent({ key: 'z', code: 'KeyY', metaKey: true }))).toEqual(['meta+z', 'meta+[keyy]']);
+        expect(chordsFromEvent(keyEvent({ key: 'Z', code: 'KeyY', metaKey: true, shiftKey: true }))[0]).toBe('shift+meta+z');
+        expect(chordLabel('meta+[keyy]')).toMatch(/Y$/);
     });
 });
 
