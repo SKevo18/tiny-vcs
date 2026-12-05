@@ -12,8 +12,9 @@ import { registerScmCommands } from './commands';
 import { commitRepository } from './commit';
 import { registerCommitAction } from './commitActions';
 import { installDecorations } from './decorations';
+import { externalCount, registerSourceControl } from './external';
 import { moreActionsMenu } from './menus';
-import { changeCount, loadViewMode, setViewMode, viewMode } from './model';
+import { changeCount, commitMessage, loadViewMode, setCommitMessage, setViewMode, viewMode } from './model';
 import { ScmView } from './ScmView';
 import { registerScmStatusItems } from './statusbar';
 
@@ -35,6 +36,15 @@ const scmApi: ScmApi = {
         notify.warn(`Cannot commit because '${root}' is not an open repository.`);
         return false;
     },
+    commitMessage: (root) => {
+        const repo = repositories().find((r) => r.root === root);
+        return repo ? commitMessage(repo) : '';
+    },
+    setCommitMessage: (root, value) => {
+        const repo = repositories().find((r) => r.root === root);
+        if (repo) setCommitMessage(repo, value);
+    },
+    registerSourceControl,
 };
 
 /** Context for `scm/title` entries extensions contribute, which test `scmProvider`. */
@@ -62,7 +72,7 @@ export function activate(): ScmApi {
         order: 2,
         command: 'workbench.view.scm',
         component: ScmView,
-        badge: () => repositories().reduce((sum, repo) => sum + changeCount(repo), 0) || undefined,
+        badge: () => repositories().reduce((sum, repo) => sum + changeCount(repo), 0) + externalCount() || undefined,
         actions: () => [
             ...menuActions('scm/title', SCM_TITLE_CONTEXT, 'navigation'),
             { icon: 'list-tree', title: 'View as Tree', hidden: () => viewMode() === 'tree', run: () => setViewMode('tree') },

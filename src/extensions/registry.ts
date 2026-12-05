@@ -5,6 +5,7 @@ import { recordActivation } from '../lib/perf';
 import { loadState, saveState } from '../lib/storage';
 import { notify } from '../workbench/notifications';
 import { type ExtensionManifest, extensionId } from './manifest';
+import { isStandIn } from './host/runtime/builtin-extensions';
 
 /** Handed to `activate`. Disposers in `subscriptions` run when the window unloads. */
 export interface ExtensionContext {
@@ -132,17 +133,21 @@ function blockedBy(extension: ExtensionDescription, seen: Set<string>): Extensio
     seen.add(extension.id);
     for (const dependency of extension.manifest.extensionDependencies ?? []) {
         const target = getExtension(dependency);
-        if (!target) return 'missingDependency';
+        if (!target) {
+            if (isStandIn(dependency)) continue;
+            return 'missingDependency';
+        }
         if (disabled().has(target.id) || blockedBy(target, seen)) return 'dependencyDisabled';
     }
     return undefined;
 }
 
 /**
- * How one `extensionDependencies` entry is met. `blocked` means the dependency is enabled but cannot run itself, and
- * `vscodeBuiltin` is a missing one that ships with VS Code, which Tiny VSC cannot install.
+ * How one `extensionDependencies` entry is met. `blocked` means the dependency is enabled but cannot run itself.
+ * `provided` is a VS Code built-in that Tiny VSC stands in for, and `vscodeBuiltin` is a missing VS Code built-in
+ * without a stand-in, which Tiny VSC cannot install.
  */
-export type DependencyStatus = 'enabled' | 'disabled' | 'blocked' | 'missing' | 'vscodeBuiltin';
+export type DependencyStatus = 'enabled' | 'disabled' | 'blocked' | 'missing' | 'provided' | 'vscodeBuiltin';
 
 export interface DependencyInfo {
     /** The id as the manifest lists it, in lowercase. */
@@ -159,7 +164,7 @@ export function dependencyStatus(id: string): DependencyInfo[] {
     return (extension.manifest.extensionDependencies ?? []).map((dependency): DependencyInfo => {
         const key = dependency.toLowerCase();
         const provider = getExtension(key);
-        if (!provider) return { id: key, status: key.startsWith('vscode.') ? 'vscodeBuiltin' : 'missing' };
+        if (!provider) return { id: key, status: isStandIn(key) ? 'provided' : key.startsWith('vscode.') ? 'vscodeBuiltin' : 'missing' };
         if (disabled().has(provider.id)) return { id: key, status: 'disabled', provider };
         if (blockedBy(provider, new Set([extension.id]))) return { id: key, status: 'blocked', provider };
         return { id: key, status: 'enabled', provider };

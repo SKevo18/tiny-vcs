@@ -47,3 +47,42 @@
     padding: 8px 20px;
     color: var(--vscode-descriptionForeground);
 }
+
+.ext-tree-label .codicon {
+    vertical-align: text-bottom;
+}
+
+.ext-tree-label p {
+    display: inline;
+    margin: 0;
+}
+
+.ext-tree-badge {
+    margin-left: auto;
+    padding: 0 6px;
+    flex-shrink: 0;
+}
+
+.ext-tree-icon {
+    border-radius: 2px;
+}
+
+.ext-tree-hover {
+    position: fixed;
+    z-index: 100;
+    max-width: 500px;
+    max-height: 400px;
+    overflow: auto;
+    padding: 4px 8px;
+    background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, #252526));
+    color: var(--vscode-editorHoverWidget-foreground);
+    border: 1px solid var(--vscode-editorHoverWidget-border);
+    border-radius: 3px;
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+    pointer-events: none;
+    font-size: 13px;
+}
+
+.ext-tree-hover img {
+    max-width: 100%;
+}

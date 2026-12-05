@@ -1,9 +1,11 @@
 import { EventEmitter } from './events';
 import { initData, rpc } from './host';
+import { createTelemetryLogger, type TelemetrySender } from './telemetry';
 import { LogLevel, UIKind } from './ui-types';
 import type { Uri } from './uri';
 
-export function createEnv() {
+/** VS Code's `env` for one extension. Telemetry is always off and never fires a change, the user wants none. */
+export function createEnv(extensionId: string) {
     const init = initData();
     const never = new EventEmitter<never>().event;
     return {
@@ -23,6 +25,7 @@ export function createEnv() {
         isAppPortable: false,
         logLevel: LogLevel.Info,
         onDidChangeTelemetryEnabled: never,
+        createTelemetryLogger: (sender: TelemetrySender) => createTelemetryLogger(extensionId, sender),
         onDidChangeShell: never,
         onDidChangeLogLevel: never,
         clipboard: {

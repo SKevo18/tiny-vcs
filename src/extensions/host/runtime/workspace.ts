@@ -39,6 +39,11 @@ let configuration: ConfigurationModel;
 const configurationChanged = new EventEmitter<{ affectsConfiguration(section: string, scope?: unknown): boolean }>();
 export const onDidChangeConfiguration = configurationChanged.event;
 
+/** A setting's current value, for runtime code that reads one key without a `WorkspaceConfiguration`. */
+export function configurationValue(key: string): unknown {
+    return configuration.get(key);
+}
+
 function scopeLanguage(scope: unknown): string | undefined {
     if (!scope || typeof scope !== 'object') return undefined;
     if ('languageId' in scope && typeof scope.languageId === 'string') return scope.languageId;
@@ -160,8 +165,13 @@ function toBase64(bytes: Uint8Array): string {
     return btoa(binary);
 }
 
+/** Bytes for an extension. A Buffer in the Node host, like VS Code, which extensions call `toString()` on. A worker has no Buffer. */
+export function toExtensionBytes(bytes: Uint8Array): Uint8Array {
+    return typeof Buffer === 'undefined' ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
 function fromBase64(text: string): Uint8Array {
-    return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    return toExtensionBytes(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
 }
 
 export const fs = {

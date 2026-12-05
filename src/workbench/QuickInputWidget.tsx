@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import { type ActiveInput, type ActivePick, activeQuickInput, filterItems, finishQuickInput, type QuickPickItem, type QuickPickOptions } from './quickinput';
-import { Codicon, FileIcon, Highlighted, KeybindingLabel, ProgressBar } from './ui';
+import { Codicon, FileIcon, IconLabel, KeybindingLabel, ProgressBar } from './ui';
 
 function closeOnFocusLoss(container: () => HTMLElement | undefined) {
     return (event: FocusEvent) => {
@@ -96,65 +96,63 @@ type PickController = ReturnType<typeof createPickController>;
 function PickRow(props: { item: QuickPickItem; index: number; controller: PickController; canPickMany: boolean }) {
     const c = props.controller;
     return (
-        <>
-            <Show when={props.item.separator}>
-                <div class="quick-input-separator">{props.item.separator}</div>
+        <div
+            class="quick-input-item"
+            classList={{ active: props.index === c.activeIndex(), 'has-detail': Boolean(props.item.detail), 'has-separator': Boolean(props.item.separator) }}
+            data-index={props.index}
+            role="option"
+            aria-selected={props.index === c.activeIndex()}
+            onMouseMove={() => c.setActiveIndex(props.index)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => (props.canPickMany ? c.toggle(props.item) : void c.accept(props.item))}
+        >
+            <Show when={props.canPickMany}>
+                <input type="checkbox" tabIndex={-1} checked={c.picked().has(props.item)} onClick={(e) => e.stopPropagation()} onChange={() => c.toggle(props.item)} />
             </Show>
-            <div
-                class="quick-input-item"
-                classList={{ active: props.index === c.activeIndex(), 'has-detail': Boolean(props.item.detail) }}
-                data-index={props.index}
-                role="option"
-                aria-selected={props.index === c.activeIndex()}
-                onMouseMove={() => c.setActiveIndex(props.index)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => (props.canPickMany ? c.toggle(props.item) : void c.accept(props.item))}
-            >
-                <Show when={props.canPickMany}>
-                    <input type="checkbox" tabIndex={-1} checked={c.picked().has(props.item)} onClick={(e) => e.stopPropagation()} onChange={() => c.toggle(props.item)} />
-                </Show>
-                <Show when={props.item.fileIcon}>{(name) => <FileIcon name={name()} />}</Show>
-                <Show when={props.item.icon}>{(icon) => <Codicon name={icon()} class="quick-input-icon" />}</Show>
-                <div class="quick-input-texts">
-                    <div class="quick-input-row">
-                        <span class="quick-input-label">
-                            <Highlighted text={props.item.label} positions={props.item.labelHighlights} />
-                        </span>
-                        <Show when={props.item.description}>
-                            {(description) => (
-                                <span class="quick-input-description">
-                                    <Highlighted text={description()} positions={props.item.descriptionHighlights} />
-                                </span>
-                            )}
-                        </Show>
-                    </div>
-                    <Show when={props.item.detail}>
-                        <div class="quick-input-detail">{props.item.detail}</div>
+            <Show when={props.item.fileIcon}>{(name) => <FileIcon name={name()} />}</Show>
+            <Show when={props.item.icon}>{(icon) => <Codicon name={icon().replace(/~spin$/, '')} spin={icon().endsWith('~spin')} class="quick-input-icon" />}</Show>
+            <div class="quick-input-texts">
+                <div class="quick-input-row">
+                    <span class="quick-input-label">
+                        <IconLabel text={props.item.label} positions={props.item.labelHighlights} />
+                    </span>
+                    <Show when={props.item.description}>
+                        {(description) => (
+                            <span class="quick-input-description">
+                                <IconLabel text={description()} positions={props.item.descriptionHighlights} />
+                            </span>
+                        )}
                     </Show>
                 </div>
-                <KeybindingLabel keys={props.item.keybinding} />
-                <Show when={props.item.buttons?.length}>
-                    <div class="quick-input-buttons">
-                        <For each={props.item.buttons}>
-                            {(button) => (
-                                <button
-                                    type="button"
-                                    class="action-button"
-                                    title={button.tooltip}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        button.run();
-                                        void c.refresh(c.value());
-                                    }}
-                                >
-                                    <Codicon name={button.icon} />
-                                </button>
-                            )}
-                        </For>
+                <Show when={props.item.detail}>
+                    <div class="quick-input-detail">
+                        <IconLabel text={props.item.detail ?? ''} />
                     </div>
                 </Show>
             </div>
-        </>
+            <Show when={props.item.separator}>{(label) => <span class="quick-input-separator">{label()}</span>}</Show>
+            <KeybindingLabel keys={props.item.keybinding} />
+            <Show when={props.item.buttons?.length}>
+                <div class="quick-input-buttons">
+                    <For each={props.item.buttons}>
+                        {(button) => (
+                            <button
+                                type="button"
+                                class="action-button"
+                                title={button.tooltip}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    button.run();
+                                    void c.refresh(c.value());
+                                }}
+                            >
+                                <Codicon name={button.icon} />
+                            </button>
+                        )}
+                    </For>
+                </div>
+            </Show>
+        </div>
     );
 }
 

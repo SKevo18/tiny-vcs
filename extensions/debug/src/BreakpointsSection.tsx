@@ -1,23 +1,30 @@
 import { createMemo, For, Show } from 'solid-js';
 import { openFile } from '@/editor/editors';
 import { basename, dirname, relative } from '@/lib/paths';
-import { showContextMenu } from '@/workbench/contextmenu';
+import { type MenuItem, showContextMenu } from '@/workbench/contextmenu';
 import { Codicon, ViewSection } from '@/workbench/ui';
 import { workspaceRoot } from '@/workspace';
-import { editBreakpoint } from './breakpointInput';
+import { editBreakpoint, editFunctionBreakpoint, editFunctionBreakpointName } from './breakpointInput';
 import {
     type Breakpoint,
     breakpointIcon,
     breakpointStatus,
     breakpoints,
     breakpointsActive,
+    type DataBreakpoint,
+    dataBreakpoints,
     exceptions,
+    type FunctionBreakpoint,
+    functionBreakpoints,
     removeAllBreakpoints,
     removeBreakpoints,
+    removeBreakpointsById,
     setAllEnabled,
     setBreakpointsActive,
     toggleExceptionFilter,
     updateBreakpoint,
+    updateDataBreakpoint,
+    updateFunctionBreakpoint,
 } from './breakpoints';
 import { focusedSession, sessions } from './manager';
 
@@ -81,20 +88,80 @@ function BreakpointRow(props: { breakpoint: Breakpoint }) {
     );
 }
 
+/** A function or data breakpoint row, which has no file to open. */
+function OtherBreakpointRow(props: { breakpoint: FunctionBreakpoint | DataBreakpoint; label: string; detail?: string; menu: MenuItem[]; onToggle: (enabled: boolean) => void; onEdit?: () => void }) {
+    const icon = () => breakpointIcon(props.breakpoint, sessions().length > 0);
+    const status = () => breakpointStatus().get(props.breakpoint.id);
+    const remove = () => removeBreakpointsById(new Set([props.breakpoint.id]));
+    return (
+        <div
+            class="tree-row debug-breakpoint-row"
+            title={status()?.message ?? props.label}
+            onDblClick={() => props.onEdit?.()}
+            onContextMenu={(e) =>
+                showContextMenu(e, [
+                    ...props.menu,
+                    { label: props.breakpoint.enabled ? 'Disable Breakpoint' : 'Enable Breakpoint', run: () => props.onToggle(!props.breakpoint.enabled) },
+                    { separator: true },
+                    { label: 'Remove Breakpoint', run: remove },
+                    { label: 'Remove All Breakpoints', run: removeAllBreakpoints },
+                ])
+            }
+        >
+            <input type="checkbox" class="debug-checkbox" checked={props.breakpoint.enabled} onClick={(e) => e.stopPropagation()} onChange={(e) => props.onToggle(e.currentTarget.checked)} />
+            <Codicon name={icon().icon} class={`debug-breakpoint-icon${icon().unverified ? ' unverified' : ''}${props.breakpoint.enabled && breakpointsActive() ? '' : ' disabled'}`} />
+            <span class="debug-breakpoint-label">{props.label}</span>
+            <span class="debug-breakpoint-description">{props.detail}</span>
+            <span class="debug-row-actions">
+                <button type="button" class="action-button" title="Remove Breakpoint" onClick={(e) => (e.stopPropagation(), remove())}>
+                    <Codicon name="close" />
+                </button>
+            </span>
+        </div>
+    );
+}
+
+function FunctionBreakpointRow(props: { breakpoint: FunctionBreakpoint }) {
+    const b = () => props.breakpoint;
+    return (
+        <OtherBreakpointRow
+            breakpoint={b()}
+            label={b().name}
+            detail={b().condition ?? (b().hitCondition ? `Hit count ${b().hitCondition}` : undefined)}
+            onToggle={(enabled) => updateFunctionBreakpoint(b().id, { enabled })}
+            onEdit={() => void editFunctionBreakpointName(b())}
+            menu={[
+                { label: 'Edit Function Breakpoint...', run: () => editFunctionBreakpointName(b()) },
+                { label: 'Edit Condition...', run: () => editFunctionBreakpoint(b(), 'condition') },
+                { label: 'Edit Hit Count...', run: () => editFunctionBreakpoint(b(), 'hitCondition') },
+            ]}
+        />
+    );
+}
+
+function DataBreakpointRow(props: { breakpoint: DataBreakpoint }) {
+    const access = { read: 'Read', write: 'Change', readWrite: 'Access' } as const;
+    return <OtherBreakpointRow breakpoint={props.breakpoint} label={props.breakpoint.label} detail={`Break on ${access[props.breakpoint.accessType]}`} onToggle={(enabled) => updateDataBreakpoint(props.breakpoint.id, { enabled })} menu={[]} />;
+}
+
 export function BreakpointsSection() {
     const sorted = createMemo(() => breakpoints().toSorted((a, b) => a.path.localeCompare(b.path) || a.line - b.line));
+    const count = () => breakpoints().length + functionBreakpoints().length + dataBreakpoints().length;
     return (
         <ViewSection
             title="Breakpoints"
-            badge={breakpoints().length || undefined}
+            badge={count() || undefined}
             actions={[
+                { icon: 'add', title: 'Add Function Breakpoint', run: () => void editFunctionBreakpointName() },
                 { icon: 'activate-breakpoints', title: 'Toggle Activate Breakpoints', checked: () => !breakpointsActive(), run: () => setBreakpointsActive(!breakpointsActive()) },
-                { icon: 'check-all', title: 'Enable/Disable All Breakpoints', run: () => setAllEnabled(!breakpoints().every((b) => b.enabled)) },
+                { icon: 'check-all', title: 'Enable/Disable All Breakpoints', run: () => setAllEnabled(![...breakpoints(), ...functionBreakpoints(), ...dataBreakpoints()].every((b) => b.enabled)) },
                 { icon: 'close-all', title: 'Remove All Breakpoints', run: removeAllBreakpoints },
             ]}
         >
             <div class="debug-tree">
                 <ExceptionRows />
+                <For each={functionBreakpoints()}>{(breakpoint) => <FunctionBreakpointRow breakpoint={breakpoint} />}</For>
+                <For each={dataBreakpoints()}>{(breakpoint) => <DataBreakpointRow breakpoint={breakpoint} />}</For>
                 <For each={sorted()}>{(breakpoint) => <BreakpointRow breakpoint={breakpoint} />}</For>
             </div>
         </ViewSection>

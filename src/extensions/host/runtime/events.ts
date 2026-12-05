@@ -40,6 +40,8 @@ export class EventEmitter<T> {
     }
 
     fire(data: T): void {
+        // An extension may call `fire` detached from its emitter, which VS Code ignores, so it must not throw.
+        if (!(#listeners in this)) return;
         for (const listener of [...this.#listeners]) {
             try {
                 listener(data);

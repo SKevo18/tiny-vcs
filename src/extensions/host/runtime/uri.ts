@@ -64,7 +64,17 @@ export class Uri {
     readonly query: string;
     readonly fragment: string;
 
-    protected constructor(scheme: string, authority: string, path: string, query: string, fragment: string) {
+    /** Like VS Code, subclasses such as GitLens's `GitUri` may pass the components as one object, which skips validation. */
+    protected constructor(schemeOrData: string | UriComponents, authority = '', path = '', query = '', fragment = '') {
+        if (typeof schemeOrData === 'object') {
+            this.scheme = schemeOrData.scheme || 'file';
+            this.authority = schemeOrData.authority ?? '';
+            this.path = schemeOrData.path ?? '';
+            this.query = schemeOrData.query ?? '';
+            this.fragment = schemeOrData.fragment ?? '';
+            return;
+        }
+        const scheme = schemeOrData || 'file';
         if (!SCHEME_REGEX.test(scheme)) throw new Error(`[UriError]: Scheme contains illegal characters: '${scheme}'`);
         this.scheme = scheme;
         this.authority = authority;

@@ -1,43 +1,13 @@
 import * as monaco from 'monaco-editor';
+import { scopedLegend } from '@/extensions/host/main/languages-convert';
 import type { LanguageClient } from '../client';
 import { fromRange, toRange, toTextEdit } from '../convert';
 import { clientFor } from '../manager';
 import type * as lsp from '../protocol';
 import { ask, toMonacoCommand } from './shared';
 
-/**
- * Monaco styles semantic tokens by matching their type against theme rules, and the syntax themes
- * use TextMate scopes. Each LSP token type therefore becomes the scope VS Code falls back to.
- * Types the TextMate grammars already color well map to an empty name, which Monaco leaves unstyled.
- */
-const TOKEN_SCOPES: Record<string, string> = {
-    namespace: 'entity.name.namespace',
-    type: 'entity.name.type',
-    class: 'entity.name.type.class',
-    enum: 'entity.name.type.enum',
-    interface: 'entity.name.type.interface',
-    struct: 'entity.name.type.struct',
-    typeParameter: 'entity.name.type.parameter',
-    parameter: 'variable.parameter',
-    variable: 'variable.other.readwrite',
-    property: 'variable.other.property',
-    enumMember: 'variable.other.enummember',
-    event: 'variable.other.event',
-    function: 'entity.name.function',
-    method: 'entity.name.function.member',
-    macro: 'entity.name.function.preprocessor',
-    decorator: 'entity.name.function.decorator',
-    label: 'entity.name.label',
-    selfParameter: 'variable.language.self',
-    clsParameter: 'variable.language.self',
-};
-
-function toLegend(legend: lsp.SemanticTokensLegend): monaco.languages.SemanticTokensLegend {
-    return { tokenTypes: legend.tokenTypes.map((t) => TOKEN_SCOPES[t] ?? ''), tokenModifiers: legend.tokenModifiers };
-}
-
 export function registerSemanticTokens(server: string, languages: string[], options: lsp.ServerCapabilities['semanticTokensProvider'], onRefresh: monaco.IEvent<void>): monaco.IDisposable {
-    const legend = toLegend(options?.legend ?? { tokenTypes: [], tokenModifiers: [] });
+    const legend = scopedLegend(options?.legend ?? { tokenTypes: [], tokenModifiers: [] });
     const delta = typeof options?.full === 'object' && options.full.delta;
     return monaco.languages.registerDocumentSemanticTokensProvider(languages, {
         onDidChange: onRefresh,

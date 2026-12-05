@@ -1,10 +1,11 @@
 import * as monaco from 'monaco-editor';
 import { createEffect, createRoot } from 'solid-js';
 import { errorMessage } from '../../../lib/format';
+import { join } from '../../../lib/paths';
 import { call, on } from '../../../lib/rpc';
 import { initialFolder, workspace } from '../../../workspace';
 import type { ExtensionDescription } from '../../registry';
-import { activationEvents, isEager, matchesEvent, workspaceContains, workspaceContainsGlobs } from './activation-events';
+import { activationEvents, isEager, literalGlobs, matchesEvent, workspaceContains, workspaceContainsGlobs } from './activation-events';
 import { appendHostLog } from './log';
 import { activateInHost } from './hosts';
 
@@ -40,11 +41,40 @@ function workbenchReady(): Promise<void> {
     return gate;
 }
 
+/** True when `entry` needs `id` through its dependencies, so waiting on it from `id` would never end. */
+function needs(entry: Waiting, id: string, seen = new Set<string>()): boolean {
+    if (seen.has(entry.extension.id)) return false;
+    seen.add(entry.extension.id);
+    return (entry.extension.manifest.extensionDependencies ?? []).some((dependency) => {
+        const key = dependency.toLowerCase();
+        const next = waiting.get(key);
+        return key === id || (next !== undefined && needs(next, id, seen));
+    });
+}
+
+/**
+ * Activates an extension's dependencies first, like VS Code, so their commands and API exist when its own
+ * activation starts. Built-ins and Tiny VSC's stand-ins are never waiting here and are ready already.
+ */
+async function activateDependencies(extension: ExtensionDescription, reason: string): Promise<void> {
+    const dependencies = (extension.manifest.extensionDependencies ?? []).flatMap((id) => waiting.get(id.toLowerCase()) ?? []);
+    await Promise.all(
+        dependencies
+            .filter((dependency) => !needs(dependency, extension.id))
+            .map((dependency) =>
+                start(dependency, reason).catch((err: unknown) => {
+                    throw new Error(`it depends on ${dependency.extension.id}, which failed to activate`, { cause: err });
+                }),
+            ),
+    );
+}
+
 function start(entry: Waiting, reason: string): Promise<void> {
     // An extension disabled or uninstalled meanwhile is no longer waiting and must not start.
     if (entry.started || waiting.get(entry.extension.id) !== entry) return entry.done;
     entry.started = true;
     void workbenchReady()
+        .then(() => activateDependencies(entry.extension, reason))
         .then(() => activateInHost(entry.extension, reason))
         .then(entry.resolve, (err: unknown) => {
             appendHostLog(`[${entry.extension.id}] activation failed: ${errorMessage(err)}`);
@@ -103,8 +133,11 @@ async function checkStartupEvents(entry: Waiting) {
     const globs = workspaceContainsGlobs(entry.events);
     const root = workspace()?.root;
     if (globs.length && root && !entry.started) {
-        const files = await indexedFiles(root);
-        if (workspaceContains(globs, files)) void start(entry, `workspaceContains:${globs.join(',')}`);
+        const reason = `workspaceContains:${globs.join(',')}`;
+        // The index skips folders like `.git`, so literal names are looked up on disk first.
+        const literal = await Promise.all(literalGlobs(globs).map((path) => call<unknown>('fs.stat', { path: join(root, path) }).catch(() => null)));
+        if (literal.some((stat) => stat !== null)) return void start(entry, reason);
+        if (workspaceContains(globs, await indexedFiles(root))) void start(entry, reason);
     }
 }
 

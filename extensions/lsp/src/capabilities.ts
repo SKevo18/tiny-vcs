@@ -106,6 +106,8 @@ export const CLIENT_CAPABILITIES = {
         foldingRange: { dynamicRegistration, rangeLimit: 5000, lineFoldingOnly: false, foldingRangeKind: { valueSet: ['comment', 'imports', 'region'] } },
         selectionRange: { dynamicRegistration },
         linkedEditingRange: { dynamicRegistration },
+        callHierarchy: { dynamicRegistration },
+        typeHierarchy: { dynamicRegistration },
         semanticTokens: {
             dynamicRegistration,
             requests: { range: false, full: { delta: true } },

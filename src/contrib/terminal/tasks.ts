@@ -1,11 +1,21 @@
 import * as jsonc from 'jsonc-parser';
-import { executeCommand } from '../../lib/commands';
 import { join } from '../../lib/paths';
+import { appInfo } from '../../lib/platform';
 import { call } from '../../lib/rpc';
 import { loadState, saveState } from '../../lib/storage';
 import { notify } from '../../workbench/notifications';
 import { type QuickPickItem, showInputBox, showQuickPick } from '../../workbench/quickinput';
 import { workspaceRoot } from '../../workspace';
+import { type Matcher, resolveMatcher } from './problem-matchers';
+import { type RunningTask, resolveTaskVariables, runInTerminal } from './runner';
+import { DEFAULT_PRESENTATION, type JsonTaskDef, type MatcherRef, type Presentation, parseTasksJson, quoteArg } from './tasks-json';
+
+/** What tasks.json changes about a task it configures, like its problem matchers. */
+export interface RunOverrides {
+    matchers?: Matcher[];
+    presentation?: Presentation;
+    isBackground?: boolean;
+}
 
 export interface Task {
     source: string;
@@ -15,6 +25,27 @@ export interface Task {
     cwd?: string;
     /** Asks for arguments before running, like just recipes with required parameters. */
     promptArgs?: boolean;
+    group?: { kind: string; isDefault: boolean };
+    /** The properties that identify a provided task, so a tasks.json entry of its type can configure it. */
+    definition?: Record<string, unknown>;
+    /** Labels of the tasks that run first, all at once or one after another. */
+    dependsOn?: string[];
+    dependsOrder?: 'parallel' | 'sequence';
+    /** Left out of Run Task, but still available to `dependsOn`. */
+    hidden?: boolean;
+    overrides?: RunOverrides;
+    /** Starts the task. Without it, `command` runs as a shell command in a task terminal. */
+    run?: (overrides: RunOverrides) => Promise<RunningTask | undefined>;
+}
+
+type TaskSource = (root: string) => Promise<Task[]>;
+
+const sources = new Set<TaskSource>();
+
+/** Adds tasks from elsewhere, like extension task providers, to Run Task. Returns the unregister function. */
+export function registerTaskSource(source: TaskSource): () => void {
+    sources.add(source);
+    return () => sources.delete(source);
 }
 
 interface TaskItem extends QuickPickItem {
@@ -120,39 +151,156 @@ async function goTasks(root: string): Promise<Task[]> {
     return ['build', 'test'].map((sub) => ({ source: 'go', label: `go ${sub}`, command: `go ${sub} ./...` }));
 }
 
-interface VsCodeTask {
-    label?: string;
-    type?: string;
-    command?: string;
-    args?: (string | { value: string })[];
-    detail?: string;
-    options?: { cwd?: string };
+interface JsonTaskHelpers {
+    root: string;
+    packageRunner(): Promise<string>;
+    exists(path: string): Promise<boolean>;
+    /** Tasks extensions provide, for entries of a custom type. */
+    provided(): Promise<Task[]>;
 }
 
-const quote = (arg: string) => (/^[\w./:=@%+-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`);
+const sameDefinition = (want: Record<string, unknown>, have: Record<string, unknown>) => Object.entries(want).every(([key, value]) => JSON.stringify(have[key]) === JSON.stringify(value));
+
+function matchersOf(refs: MatcherRef[]): Matcher[] {
+    return refs.flatMap((ref) => {
+        const matcher = resolveMatcher(ref);
+        if (!matcher) console.warn('unknown problem matcher', ref);
+        return matcher ?? [];
+    });
+}
+
+/** The command line and matchers of the task types Tiny VSC runs itself without an extension. */
+async function builtinCommand(def: JsonTaskDef, helpers: JsonTaskHelpers): Promise<{ command: string; cwd?: string; matchers: MatcherRef[] } | undefined> {
+    const definition = def.definition;
+    if (def.type === 'shell' || def.type === 'process') return def.command ? { command: def.command, cwd: def.options.cwd, matchers: def.matchers } : undefined;
+    if (def.type === 'npm' && typeof definition.script === 'string') {
+        const cwd = typeof definition.path === 'string' ? join(helpers.root, definition.path) : def.options.cwd;
+        return { command: `${await helpers.packageRunner()} ${definition.script}`, cwd, matchers: def.matchers };
+    }
+    if (def.type === 'typescript') {
+        const local = join(helpers.root, 'node_modules', '.bin', 'tsc');
+        const tsc = (await helpers.exists(local)) ? local : 'tsc';
+        const watch = definition.option === 'watch';
+        const project = typeof definition.tsconfig === 'string' ? definition.tsconfig : 'tsconfig.json';
+        return { command: `${quoteArg(tsc)} -p ${quoteArg(project)}${watch ? ' --watch' : ''}`, cwd: def.options.cwd, matchers: def.defaultMatchers ? [watch ? '$tsc-watch' : '$tsc'] : def.matchers };
+    }
+    return undefined;
+}
+
+/** A tasks.json entry as a Run Task entry. Custom types run the provided task with the same definition. */
+async function jsonTask(def: JsonTaskDef, helpers: JsonTaskHelpers): Promise<Task> {
+    const isBackground = def.isBackground || (def.type === 'typescript' && def.definition.option === 'watch');
+    const overrides: RunOverrides = { matchers: def.defaultMatchers ? undefined : matchersOf(def.matchers), presentation: def.presentation, isBackground };
+    const base = { source: 'tasks.json', label: def.label, detail: def.detail, group: def.group, dependsOn: def.dependsOn, dependsOrder: def.dependsOrder, hidden: def.hide, definition: def.definition, overrides };
+    if (def.type === 'compound') return { ...base, command: def.dependsOn.join(', '), run: async () => undefined };
+    const builtin = await builtinCommand(def, helpers);
+    if (builtin) {
+        const isProcess = def.type === 'process';
+        const command = isProcess ? builtin.command : [builtin.command, ...def.args].join(' ');
+        const run = async (o: RunOverrides) =>
+            runInTerminal({
+                key: `tasks.json:${def.label}`,
+                label: def.label,
+                kind: isProcess ? 'process' : 'shell',
+                command: resolveTaskVariables(command, helpers.root),
+                args: isProcess ? def.args.map((a) => resolveTaskVariables(a, helpers.root)) : undefined,
+                shell: def.options.shell,
+                cwd: builtin.cwd,
+                env: def.options.env,
+                matchers: o.matchers ?? matchersOf(builtin.matchers),
+                isBackground: o.isBackground ?? isBackground,
+                presentation: o.presentation ?? DEFAULT_PRESENTATION,
+            });
+        return { ...base, command: isProcess ? [command, ...def.args].join(' ') : command, run };
+    }
+    const run = async (o: RunOverrides) => {
+        const target = (await helpers.provided()).find((t) => t.definition && sameDefinition(def.definition, t.definition));
+        if (!target?.run) {
+            notify.warn(`No extension provides a '${def.type}' task matching '${def.label}'.`);
+            return undefined;
+        }
+        return target.run(o);
+    };
+    return { ...base, command: `${def.type} task`, run };
+}
 
 async function vscodeTasks(root: string): Promise<Task[]> {
     const text = await readText(join(root, '.vscode', 'tasks.json'));
     if (!text) return [];
-    const parsed = jsonc.parse(text, [], { allowTrailingComma: true }) as { tasks?: VsCodeTask[] } | undefined;
-    return (parsed?.tasks ?? [])
-        .filter((t) => (t.type === 'shell' || t.type === 'process') && t.command)
-        .map((t) => {
-            const args = (t.args ?? []).map((a) => quote(typeof a === 'string' ? a : a.value));
-            const command = [t.command ?? '', ...args].join(' ');
-            const cwd = t.options?.cwd?.replaceAll('${workspaceFolder}', root);
-            return { source: 'tasks.json', label: t.label ?? command, command, detail: t.detail, cwd };
-        });
+    const defs = parseTasksJson(jsonc.parse(text, [], { allowTrailingComma: true }), appInfo().platform);
+    const helpers = { root, packageRunner: () => packageRunner(root), exists, provided: () => settledTasks([...sources], root) };
+    return Promise.all(defs.map((def) => jsonTask(def, helpers)));
 }
 
-/** Tasks found in the workspace root, grouped by where they come from. */
-export async function detectTasks(root: string): Promise<Task[]> {
-    const detectors = [justTasks, packageTasks, makeTasks, cargoTasks, goTasks, composerTasks, vscodeTasks];
+/** Detected tasks named `build` or `test` join that group, like VS Code's npm and cargo tasks. */
+function withGroup(task: Task): Task {
+    if (task.group) return task;
+    const last = task.label.split(/[\s:]+/).at(-1);
+    return last === 'build' || last === 'test' ? { ...task, group: { kind: last, isDefault: false } } : task;
+}
+
+/** Tasks Tiny VSC itself finds in the workspace root, grouped by where they come from. */
+export async function detectWorkspaceTasks(root: string): Promise<Task[]> {
+    return settledTasks([justTasks, packageTasks, makeTasks, cargoTasks, goTasks, composerTasks, vscodeTasks], root);
+}
+
+async function settledTasks(detectors: TaskSource[], root: string): Promise<Task[]> {
     const results = await Promise.allSettled(detectors.map((detect) => detect(root)));
     return results.flatMap((r) => {
-        if (r.status === 'fulfilled') return r.value;
+        if (r.status === 'fulfilled') return r.value.map(withGroup);
         console.warn('task detection failed', r.reason);
         return [];
+    });
+}
+
+/** Detected tasks followed by the tasks of registered sources. */
+export async function detectTasks(root: string): Promise<Task[]> {
+    const [own, provided] = await Promise.all([detectWorkspaceTasks(root), settledTasks([...sources], root)]);
+    return [...own, ...provided];
+}
+
+const failed = (code: number | null) => typeof code === 'number' && code !== 0;
+
+/** Runs the tasks `task` depends on. Resolves false when one is missing, fails or would run in a cycle. */
+async function runDependencies(task: Task, all: () => Promise<Task[]>, chain: ReadonlySet<string>): Promise<boolean> {
+    const tasks = await all();
+    const deps = (task.dependsOn ?? []).map((label) => ({ label, dep: tasks.find((t) => t.label === label || `${t.source}: ${t.label}` === label) }));
+    const missing = deps.find((d) => !d.dep);
+    if (missing) {
+        notify.error(`Task '${task.label}' depends on '${missing.label}', which does not exist.`);
+        return false;
+    }
+    const runOne = async (dep: Task) => {
+        if (chain.has(taskId(dep))) {
+            notify.error(`Task '${dep.label}' depends on itself.`);
+            return false;
+        }
+        const running = await startTask(dep, all, new Set([...chain, taskId(dep)]));
+        return running !== undefined && !failed(await running.ready);
+    };
+    const list = deps.flatMap((d) => d.dep ?? []);
+    if (task.dependsOrder === 'sequence') {
+        for (const dep of list) if (!(await runOne(dep))) return false;
+        return true;
+    }
+    return (await Promise.all(list.map(runOne))).every(Boolean);
+}
+
+/** Starts a task after its dependencies. Resolves undefined when nothing ran. */
+async function startTask(task: Task, all: () => Promise<Task[]>, chain: ReadonlySet<string>): Promise<RunningTask | undefined> {
+    if (task.dependsOn?.length && !(await runDependencies(task, all, chain))) return undefined;
+    const overrides = task.overrides ?? {};
+    if (task.run) return task.run(overrides);
+    if (!task.command) return undefined;
+    return runInTerminal({
+        key: taskId(task),
+        label: task.label,
+        kind: 'shell',
+        command: resolveTaskVariables(task.command),
+        cwd: task.cwd,
+        matchers: overrides.matchers ?? [],
+        isBackground: overrides.isBackground ?? false,
+        presentation: overrides.presentation ?? DEFAULT_PRESENTATION,
     });
 }
 
@@ -166,7 +314,7 @@ async function runTask(task: Task, root: string): Promise<void> {
     lastTask = { ...task, command, promptArgs: false };
     const recent = await loadState<string[]>(recentKey(root), []);
     saveState(recentKey(root), [taskId(task), ...recent.filter((id) => id !== taskId(task))].slice(0, RECENT_LIMIT));
-    await executeCommand('workbench.action.terminal.new', { cwd: task.cwd ?? root, command, name: task.label });
+    await startTask(lastTask, () => detectTasks(root), new Set([taskId(task)]));
 }
 
 function toItems(tasks: Task[], recent: string[]): TaskItem[] {
@@ -181,26 +329,46 @@ function toItems(tasks: Task[], recent: string[]): TaskItem[] {
     return items;
 }
 
-/** Quick pick of every detected task. Running one opens a terminal named after it. */
-export async function pickAndRunTask(): Promise<void> {
+async function pick(root: string, tasks: Task[], placeholder: string): Promise<void> {
+    const recent = await loadState<string[]>(recentKey(root), []);
+    const picked = await showQuickPick<TaskItem>({ placeholder, items: toItems(tasks, recent), matchOnDescription: true });
+    if (picked) await runTask(picked.task, root);
+}
+
+async function visibleTasks(): Promise<{ root: string; tasks: Task[] } | undefined> {
     const root = workspaceRoot();
     if (!root) {
         notify.info('Open a folder to run its tasks.');
-        return;
+        return undefined;
     }
-    const [tasks, recent] = await Promise.all([detectTasks(root), loadState<string[]>(recentKey(root), [])]);
+    const tasks = (await detectTasks(root)).filter((t) => !t.hidden);
     if (tasks.length === 0) {
-        notify.info('No tasks found. Tiny VSC detects justfile, package.json, Makefile, Cargo.toml, go.mod, composer.json and .vscode/tasks.json.');
-        return;
+        notify.info('No tasks found. Tiny VSC detects justfile, package.json, Makefile, Cargo.toml, go.mod, composer.json, .vscode/tasks.json and tasks that extensions provide.');
+        return undefined;
     }
-    const picked = await showQuickPick<TaskItem>({ placeholder: 'Select the task to run', items: toItems(tasks, recent), matchOnDescription: true });
-    if (picked) await runTask(picked.task, root);
+    return { root, tasks };
+}
+
+/** Quick pick of every detected task. Running one opens a terminal named after it. */
+export async function pickAndRunTask(): Promise<void> {
+    const found = await visibleTasks();
+    if (found) await pick(found.root, found.tasks, 'Select the task to run');
+}
+
+/** Run Build Task and Run Test Task. Runs the group's default task, or offers the group's tasks, or every task when the group is empty. */
+export async function runGroupTask(kind: 'build' | 'test'): Promise<void> {
+    const found = await visibleTasks();
+    if (!found) return;
+    const inGroup = found.tasks.filter((t) => t.group?.kind === kind);
+    const preferred = inGroup.find((t) => t.group?.isDefault);
+    if (preferred) await runTask(preferred, found.root);
+    else await pick(found.root, inGroup.length ? inGroup : found.tasks, `Select the ${kind} task to run`);
 }
 
 export async function reRunTask(): Promise<void> {
     const root = workspaceRoot();
     if (lastTask && root) {
-        await executeCommand('workbench.action.terminal.new', { cwd: lastTask.cwd ?? root, command: lastTask.command, name: lastTask.label });
+        await startTask(lastTask, () => detectTasks(root), new Set([taskId(lastTask)]));
         return;
     }
     const recent = root ? await loadState<string[]>(recentKey(root), []) : [];

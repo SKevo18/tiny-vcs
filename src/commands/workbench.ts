@@ -27,7 +27,7 @@ import {
 import { allLanguages } from '../editor/languages';
 import { applyColorTheme } from '../editor/highlight';
 import { type Command, executeCommand, registerCommands } from '../lib/commands';
-import { basename, dirname, tildify } from '../lib/paths';
+import { basename, dirname, pathFromUri, tildify } from '../lib/paths';
 import { startupReport } from '../lib/perf';
 import { appInfo } from '../lib/platform';
 import { call, isTauri } from '../lib/rpc';
@@ -42,6 +42,7 @@ import { allViews, moveTargets, resetViewLocations, viewPlacement } from '../wor
 import { notify } from '../workbench/notifications';
 import { openQuickAccess, showQuickPick } from '../workbench/quickinput';
 import { openFolderInNewWindow, pickFolder, recentWorkspaces, switchWorkspace, workspace, workspaceRoot } from '../workspace';
+import { diffSide, diffSidePath } from '../extensions/host/main/git-api';
 
 async function saveAs() {
     const input = activeInput();
@@ -58,6 +59,8 @@ async function saveAs() {
 
 async function save() {
     const input = activeInput();
+    // A custom text editor edits the document of its file, which saves like the file's own tab.
+    if (input?.kind === 'webview' && input.resource && getDocument(pathFromUri(input.resource))) return saveDocument(pathFromUri(input.resource));
     if (input?.kind !== 'file') return;
     if (isUntitled(input.path)) await saveAs();
     else await saveDocument(input.path);
@@ -273,8 +276,11 @@ function editorCommands(): Command[] {
             id: 'vscode.diff',
             title: 'Compare',
             palette: false,
-            run: async (left: string, right: string) => {
-                await openEditor(diffInput(`${basename(left)} vs ${basename(right)}`, { type: 'file', path: left }, { type: 'file', path: right }, { path: right }));
+            run: async (left: unknown, right: unknown, title?: unknown) => {
+                const original = diffSide(left);
+                const modified = diffSide(right);
+                const label = typeof title === 'string' ? title : `${basename(diffSidePath(original))} vs ${basename(diffSidePath(modified))}`;
+                await openEditor(diffInput(label, original, modified, { path: diffSidePath(modified) }));
             },
         },
     ];

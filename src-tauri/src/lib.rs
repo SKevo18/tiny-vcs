@@ -228,6 +228,7 @@ const MENUS: &[(&str, &[Entry])] = &[
             Entry::Cut,
             Entry::Copy,
             Entry::Paste,
+            Cmd("editor.action.selectAll", "Select All"),
             Sep,
             Cmd("actions.find", "Find"),
             Cmd("editor.action.startFindReplaceAction", "Replace"),
@@ -425,6 +426,27 @@ fn open_or_log(app: &AppHandle) {
     }
 }
 
+/// Serves webview HTML and files at `tiny-vsc-webview://localhost/<id>/...`, or `http://tiny-vsc-webview.localhost/<id>/...`
+/// on Windows. The core checks each file against the webview's roots.
+fn webview_protocol(ctx: tauri::UriSchemeContext<'_, Wry>, request: tauri::http::Request<Vec<u8>>, responder: tauri::UriSchemeResponder) {
+    let core = ctx.app_handle().state::<Core>().inner().clone();
+    let path = request.uri().path().to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        let response = core.webview_response(&path);
+        let built = tauri::http::Response::builder()
+            .status(response.status)
+            .header("Content-Type", response.mime)
+            .header("Cache-Control", "no-cache")
+            .header("Access-Control-Allow-Origin", "*")
+            .body(response.body);
+        match built {
+            Ok(built) => responder.respond(built),
+            // The status and headers are constants, so building only fails on a bug, and the iframe then gets nothing.
+            Err(err) => tracing::error!("cannot build a webview response: {err}"),
+        }
+    });
+}
+
 /// Bundle identifier before the app was renamed. Tauri keeps the window positions and background under it.
 const PREVIOUS_IDENTIFIER: &str = "dev.thicket.editor";
 
@@ -448,6 +470,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .register_asynchronous_uri_scheme_protocol("tiny-vsc-webview", webview_protocol)
         .invoke_handler(tauri::generate_handler![
             rpc,
             open_window,

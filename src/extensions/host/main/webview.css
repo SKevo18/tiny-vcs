@@ -1,0 +1,37 @@
+.webview-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.webview-frame {
+    position: fixed;
+    display: none;
+    border: none;
+    background: transparent;
+    pointer-events: auto;
+}
+
+body.sash-dragging-v .webview-frame,
+body.sash-dragging-h .webview-frame {
+    pointer-events: none;
+}
+
+.webview-surface {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+}
+
+.webview-view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.tab-image-icon {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+}

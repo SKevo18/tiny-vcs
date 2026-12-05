@@ -2,8 +2,6 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { writeText, readText } from '@tauri-apps/plugin-clipboard-manager';
 import { createSignal } from 'solid-js';
 import { clearOutput, showOutput } from '../../../contrib/output';
-import { createTerminal, killTerminal, revealTerminal } from '../../../contrib/terminal/state';
-import type { TerminalInstance } from '../../../contrib/terminal/instance';
 import { call, isTauri } from '../../../lib/rpc';
 import { showDialog } from '../../../workbench/dialog';
 import { notify, withProgress } from '../../../workbench/notifications';
@@ -14,6 +12,7 @@ import type { InputBoxOptionsDto, QuickPickItemDto, QuickPickOptionsDto, StatusB
 import { runCommandDto } from './commands';
 import type { HostConnection } from './connection';
 import { appendHostLog, appendRaw } from './log';
+import { installTerminals } from './terminals';
 
 const [ignored, setIgnored] = createSignal<ReadonlyMap<string, readonly string[]>>(new Map());
 
@@ -22,12 +21,18 @@ export function ignoredApis(extensionId: string): readonly string[] {
     return ignored().get(extensionId) ?? [];
 }
 
-function extensionName(connection: HostConnection): string {
-    const id = [...connection.extensions][0] ?? connection.name;
+/** The display name of the extension that called, because one host runs many extensions. */
+function extensionName(id: string): string {
     return getExtension(id)?.manifest.displayName ?? id;
 }
 
-async function showMessage(connection: HostConnection, severity: 'info' | 'warning' | 'error', message: string, options: { modal: boolean; detail?: string }, items: string[]): Promise<number | null> {
+interface MessageOptions {
+    modal: boolean;
+    detail?: string;
+    extensionId: string;
+}
+
+async function showMessage(severity: 'info' | 'warning' | 'error', message: string, options: MessageOptions, items: string[]): Promise<number | null> {
     if (options.modal) {
         const result = await showDialog({ message, detail: options.detail, severity, buttons: items.length ? items : ['OK'], cancel: 'Cancel' });
         const index = result.button === undefined ? -1 : items.indexOf(result.button);
@@ -35,11 +40,11 @@ async function showMessage(connection: HostConnection, severity: 'info' | 'warni
     }
     const show = severity === 'info' ? notify.info : severity === 'warning' ? notify.warn : notify.error;
     if (items.length === 0) {
-        show(message, { source: extensionName(connection), detail: options.detail });
+        show(message, { source: extensionName(options.extensionId), detail: options.detail });
         return null;
     }
     const { promise, resolve } = Promise.withResolvers<number | null>();
-    show(message, { source: extensionName(connection), detail: options.detail, actions: items.map((label, index) => ({ label, run: () => resolve(index) })) });
+    show(message, { source: extensionName(options.extensionId), detail: options.detail, actions: items.map((label, index) => ({ label, run: () => resolve(index) })) });
     return promise;
 }
 
@@ -122,7 +127,7 @@ function showPickSession(connection: HostConnection, handle: number, items: Quic
 }
 
 function installPickers(connection: HostConnection) {
-    connection.rpc.handle('$showMessage', (severity: 'info' | 'warning' | 'error', message: string, options: { modal: boolean; detail?: string }, items: string[]) => showMessage(connection, severity, message, options, items));
+    connection.rpc.handle('$showMessage', (severity: 'info' | 'warning' | 'error', message: string, options: MessageOptions, items: string[]) => showMessage(severity, message, options, items));
     connection.rpc.handle('$showQuickPick', quickPick);
     connection.rpc.handle('$showInputBox', async (options: InputBoxOptionsDto) => (await inputBox(options)) ?? null);
     connection.rpc.handle('$closeQuickInput', () => closeQuickInput());
@@ -162,9 +167,9 @@ function updateStatus(connection: HostConnection, dto: StatusBarItemDto) {
 
 const progress = new Map<string, { resolve: () => void; report: (message: string) => void }>();
 
-function startProgress(connection: HostConnection, handle: number, options: { title?: string }) {
+function startProgress(connection: HostConnection, handle: number, options: { title?: string; extensionId: string }) {
     const { promise, resolve } = Promise.withResolvers<void>();
-    void withProgress(options.title ?? extensionName(connection), async (report) => {
+    void withProgress(options.title ?? extensionName(options.extensionId), async (report) => {
         progress.set(`${connection.id}:${handle}`, { resolve, report });
         await promise;
     });
@@ -189,32 +194,13 @@ function installStatus(connection: HostConnection) {
             progress.delete(key);
         }
     });
-    connection.rpc.handle('$progressStart', (handle: number, options: { title?: string }) => startProgress(connection, handle, options));
+    connection.rpc.handle('$progressStart', (handle: number, options: { title?: string; extensionId: string }) => startProgress(connection, handle, options));
     connection.rpc.handle('$progressReport', (handle: number, value: { message?: string }) => {
         if (value.message) progress.get(`${connection.id}:${handle}`)?.report(value.message);
     });
     connection.rpc.handle('$progressEnd', (handle: number) => {
         progress.get(`${connection.id}:${handle}`)?.resolve();
         progress.delete(`${connection.id}:${handle}`);
-    });
-}
-
-const terminals = new Map<number, TerminalInstance>();
-
-function installTerminals(connection: HostConnection) {
-    connection.rpc.handle('$createTerminal', (options: { name?: string; cwd?: string }) => {
-        const terminal = createTerminal({ name: options.name, cwd: options.cwd });
-        terminals.set(terminal.key, terminal);
-        return terminal.key;
-    });
-    connection.rpc.handle('$terminalSendText', (id: number, text: string) => terminals.get(id)?.send(text));
-    connection.rpc.handle('$terminalShow', (id: number, preserveFocus: boolean) => {
-        const terminal = terminals.get(id);
-        if (terminal) revealTerminal(terminal, !preserveFocus);
-    });
-    connection.rpc.handle('$terminalDispose', (id: number) => {
-        killTerminal(terminals.get(id));
-        terminals.delete(id);
     });
 }
 

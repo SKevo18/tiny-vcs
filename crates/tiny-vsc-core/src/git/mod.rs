@@ -88,6 +88,10 @@ pub(crate) async fn dispatch(_core: &Core, name: &str, p: Value) -> RpcResult {
             let ShowParams { repo, rev, path } = params(p)?;
             reply(show(&repo, &rev, &path).await?)
         }
+        "showBytes" => {
+            let ShowParams { repo, rev, path } = params(p)?;
+            reply(show_bytes(&repo, &rev, &path).await?)
+        }
         "repos" => {
             let ReposParams { root, depth } = params(p)?;
             reply(repos(&root, depth).await)
@@ -163,6 +167,14 @@ async fn show(repo: &Path, rev: &str, path: &str) -> Result<ShowResult, RpcError
     }
     let (content, _, _, binary) = crate::fs::decode(&stdout);
     Ok(ShowResult { exists: true, binary, content })
+}
+
+/// The raw bytes of `rev:path`, base64-encoded, or null when git has no such object. Binary-safe, unlike `show`.
+async fn show_bytes(repo: &Path, rev: &str, path: &str) -> Result<Option<String>, RpcError> {
+    use base64::Engine as _;
+    let spec = format!("{rev}:{path}");
+    let (code, stdout, _) = run_raw(repo, &["show", &spec], None, &HashMap::new(), true).await?;
+    Ok((code == 0).then(|| base64::engine::general_purpose::STANDARD.encode(stdout)))
 }
 
 /// Finds repositories at or below `root`, plus the repository containing `root`.

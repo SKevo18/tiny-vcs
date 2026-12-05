@@ -8,6 +8,7 @@ import { Button, Codicon, EmptyState, IconLabel, Toolbar } from '@/workbench/ui'
 import { workspace } from '@/workspace';
 import { abortOperation, commitRepository, continueOperation, prefillMergeMessage, STATE_LABELS } from './commit';
 import { commitMenuItems, showRepositoryMenu } from './menus';
+import { ExternalSourceControls, externalSourceControls } from './external';
 import { branchLabel, commitMessage, groupResources, resourceGroups, setCommitMessage, viewMode } from './model';
 import { ResourceList } from './ResourceList';
 import { buildRows, isCollapsed, toggleCollapsed } from './rows';
@@ -232,12 +233,13 @@ export function ScmView() {
     return (
         <div class="scm-view" ref={scroller} onScroll={bump}>
             <div class="scm-content">
-                <Show when={repositories().length} fallback={<NoRepository />}>
+                <Show when={repositories().length || externalSourceControls().length} fallback={<NoRepository />}>
                     <For each={repositories()}>
                         {(repo) => (
                             <RepositoryView repo={repo} multiple={repositories().length > 1} scroller={() => scroller} tick={tick} />
                         )}
                     </For>
+                    <ExternalSourceControls />
                     <ClosedRepositories />
                 </Show>
             </div>

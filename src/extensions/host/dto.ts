@@ -129,6 +129,8 @@ export interface InitData {
     configuration: ConfigurationDto;
     extensions: ExtensionInfo[];
     colorThemeKind: number;
+    /** Where webview HTML and resources load from, `tiny-vsc-webview://localhost` or the bridge's `/webview/<token>` route. */
+    webviewRoot: string;
 }
 
 export interface ActivateDto {
@@ -190,15 +192,25 @@ export interface StatusBarItemDto {
 export interface TreeItemDto {
     handle: string;
     label: string;
+    /** The label is Markdown, from the proposed `TreeItemLabel` with a `MarkdownString`. */
+    labelMarkdown?: boolean;
+    /** Ranges of the label shown in bold, `[start, end)`. */
+    highlights?: [number, number][];
     description?: string;
-    tooltip?: string;
-    /** A codicon name, or a file the host resolved from an icon path. */
+    tooltip?: string | { markdown: string };
+    /** No tooltip yet, but the provider has `resolveTreeItem`, so the window asks on hover. */
+    resolveTooltip?: boolean;
+    /** A codicon name, or a file path or http, https or data URL for each theme. */
     icon?: { codicon: string; color?: string } | { light: string; dark: string };
+    /** File system path of a `file` resourceUri, for file icons and decorations. */
     resourcePath?: string;
     collapsibleState: 0 | 1 | 2;
     contextValue?: string;
     command?: CommandDto;
     checked?: boolean;
+    checkboxTooltip?: string;
+    accessibilityLabel?: string;
+    accessibilityRole?: string;
 }
 
 export interface TreeViewOptionsDto {

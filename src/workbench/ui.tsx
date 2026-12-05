@@ -1,4 +1,5 @@
 import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, onCleanup, onMount, Show, splitProps } from 'solid-js';
+import { labelRuns } from '../lib/iconLabel';
 import { fileIcon } from '../theme/icons';
 import { Sash } from './Sash';
 import { type SectionEntry, storedSectionOpen, storeSectionOpen, useSectionGroup, useSectionView } from './sectiongroup';
@@ -35,17 +36,10 @@ export function Highlighted(props: { text: string; positions?: number[]; offset?
     return <For each={segments()}>{(segment) => (segment.match ? <span class="highlight">{segment.text}</span> : segment.text)}</For>;
 }
 
-/** Renders VS Code style labels where `$(name)` becomes a codicon. */
-export function IconLabel(props: { text: string }) {
-    const parts = createMemo(() => props.text.split(/(\$\([\w-]+(?:~spin)?\))/).filter(Boolean));
-    return (
-        <For each={parts()}>
-            {(part) => {
-                const icon = /^\$\(([\w-]+?)(~spin)?\)$/.exec(part);
-                return icon ? <Codicon name={icon[1]} spin={Boolean(icon[2])} /> : part;
-            }}
-        </For>
-    );
+/** Renders VS Code style labels where `$(name)` becomes a codicon. `positions` are label offsets of matched characters to emphasize. */
+export function IconLabel(props: { text: string; positions?: readonly number[] }) {
+    const runs = createMemo(() => labelRuns(props.text, props.positions));
+    return <For each={runs()}>{(run) => ('icon' in run ? <Codicon name={run.icon} spin={run.spin} /> : run.match ? <span class="highlight">{run.text}</span> : run.text)}</For>;
 }
 
 export function KeybindingLabel(props: { keys?: string }) {

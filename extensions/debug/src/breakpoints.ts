@@ -13,6 +13,25 @@ export interface Breakpoint {
     logMessage?: string;
 }
 
+/** Breaks when a function with this name is entered, for adapters with `supportsFunctionBreakpoints`. */
+export interface FunctionBreakpoint {
+    id: string;
+    name: string;
+    enabled: boolean;
+    condition?: string;
+    hitCondition?: string;
+}
+
+/** Breaks when a value changes, for adapters with `supportsDataBreakpoints`. Its data id only means something to the session that made it. */
+export interface DataBreakpoint {
+    id: string;
+    dataId: string;
+    label: string;
+    accessType: 'read' | 'write' | 'readWrite';
+    enabled: boolean;
+    sessionId: number;
+}
+
 export interface BreakpointStatus {
     verified: boolean;
     message?: string;
@@ -28,28 +47,34 @@ interface ExceptionState {
 }
 
 const [breakpoints, setBreakpointsSignal] = createSignal<Breakpoint[]>([]);
+const [functionBreakpoints, setFunctionBreakpointsSignal] = createSignal<FunctionBreakpoint[]>([]);
+const [dataBreakpoints, setDataBreakpointsSignal] = createSignal<DataBreakpoint[]>([]);
 const [status, setStatus] = createSignal<ReadonlyMap<string, BreakpointStatus>>(new Map());
 const [breakpointsActive, setBreakpointsActiveSignal] = createSignal(true);
 const [exceptions, setExceptionsSignal] = createSignal<ExceptionState>({ filters: {}, enabled: {} });
-export { breakpoints, breakpointsActive, exceptions, status as breakpointStatus };
+export { breakpoints, breakpointsActive, dataBreakpoints, exceptions, functionBreakpoints, status as breakpointStatus };
 
 /** Fires with the files whose breakpoints changed, so running sessions send them again. */
 export const breakpointsChanged = new Emitter<string[]>();
 /** Fires when exception filters change. */
 export const exceptionsChanged = new Emitter<void>();
+/** Fires when function or data breakpoints change, so running sessions send them again. */
+export const otherBreakpointsChanged = new Emitter<void>();
 
 let storageKey: string | undefined;
 
 export async function loadBreakpoints(root: string | undefined): Promise<void> {
     storageKey = root ? `debug.breakpoints:${root}` : undefined;
-    const saved = storageKey ? await loadState<{ list: Breakpoint[]; active?: boolean }>(storageKey, { list: [] }) : { list: [] };
+    const saved = storageKey ? await loadState<{ list: Breakpoint[]; functions?: FunctionBreakpoint[]; active?: boolean }>(storageKey, { list: [] }) : { list: [] };
     setBreakpointsSignal(saved.list);
+    setFunctionBreakpointsSignal(saved.functions ?? []);
+    setDataBreakpointsSignal([]);
     setBreakpointsActiveSignal(saved.active ?? true);
     setExceptionsSignal(await loadState<ExceptionState>('debug.exceptions', { filters: {}, enabled: {} }));
 }
 
 function persist() {
-    if (storageKey) saveState(storageKey, { list: breakpoints(), active: breakpointsActive() });
+    if (storageKey) saveState(storageKey, { list: breakpoints(), functions: functionBreakpoints(), active: breakpointsActive() });
 }
 
 function changed(next: Breakpoint[], paths: Iterable<string>) {
@@ -78,8 +103,9 @@ export function toggleBreakpoint(path: string, line: number): void {
     else addBreakpoint({ path, line });
 }
 
-export function addBreakpoint(spec: Omit<Breakpoint, 'id' | 'enabled'> & { enabled?: boolean }): Breakpoint {
-    const breakpoint: Breakpoint = { enabled: true, ...spec, id: newId() };
+/** Adds a breakpoint. Extensions pass the id their `vscode.Breakpoint` already has. */
+export function addBreakpoint(spec: Omit<Breakpoint, 'id' | 'enabled'> & { enabled?: boolean; id?: string }): Breakpoint {
+    const breakpoint: Breakpoint = { enabled: true, ...spec, id: spec.id ?? newId() };
     changed([...breakpoints().filter((b) => !(b.path === spec.path && b.line === spec.line)), breakpoint], [spec.path]);
     return breakpoint;
 }
@@ -102,20 +128,69 @@ export function removeBreakpoints(list: Breakpoint[]): void {
 }
 
 export function removeAllBreakpoints(): void {
+    setFunctionBreakpoints([]);
+    setDataBreakpoints([]);
     removeBreakpoints(breakpoints());
 }
 
 export function setAllEnabled(enabled: boolean): void {
+    setFunctionBreakpoints(functionBreakpoints().map((b) => ({ ...b, enabled })));
+    setDataBreakpoints(dataBreakpoints().map((b) => ({ ...b, enabled })));
     changed(
         breakpoints().map((b) => ({ ...b, enabled })),
         breakpoints().map((b) => b.path),
     );
 }
 
+function setFunctionBreakpoints(next: FunctionBreakpoint[]) {
+    setFunctionBreakpointsSignal(next);
+    persist();
+    otherBreakpointsChanged.fire();
+}
+
+function setDataBreakpoints(next: DataBreakpoint[]) {
+    setDataBreakpointsSignal(next);
+    otherBreakpointsChanged.fire();
+}
+
+/** Adds a function breakpoint. Extensions pass the id their `vscode.FunctionBreakpoint` already has. */
+export function addFunctionBreakpoint(spec: Omit<FunctionBreakpoint, 'id' | 'enabled'> & { enabled?: boolean; id?: string }): FunctionBreakpoint {
+    const breakpoint: FunctionBreakpoint = { enabled: true, ...spec, id: spec.id ?? newId() };
+    setFunctionBreakpoints([...functionBreakpoints().filter((b) => b.id !== breakpoint.id), breakpoint]);
+    return breakpoint;
+}
+
+export function updateFunctionBreakpoint(id: string, patch: Partial<Omit<FunctionBreakpoint, 'id'>>): void {
+    setFunctionBreakpoints(functionBreakpoints().map((b) => (b.id === id ? { ...b, ...patch } : b)));
+}
+
+export function addDataBreakpoint(spec: Omit<DataBreakpoint, 'id' | 'enabled'>): void {
+    if (dataBreakpoints().some((b) => b.dataId === spec.dataId && b.sessionId === spec.sessionId && b.accessType === spec.accessType)) return;
+    setDataBreakpoints([...dataBreakpoints(), { ...spec, id: newId(), enabled: true }]);
+}
+
+export function updateDataBreakpoint(id: string, patch: Partial<Pick<DataBreakpoint, 'enabled'>>): void {
+    setDataBreakpoints(dataBreakpoints().map((b) => (b.id === id ? { ...b, ...patch } : b)));
+}
+
+/** Removes breakpoints of any kind by id. */
+export function removeBreakpointsById(ids: ReadonlySet<string>): void {
+    if (functionBreakpoints().some((b) => ids.has(b.id))) setFunctionBreakpoints(functionBreakpoints().filter((b) => !ids.has(b.id)));
+    if (dataBreakpoints().some((b) => ids.has(b.id))) setDataBreakpoints(dataBreakpoints().filter((b) => !ids.has(b.id)));
+    const sources = breakpoints().filter((b) => ids.has(b.id));
+    if (sources.length) removeBreakpoints(sources);
+}
+
+/** Drops the data breakpoints of a session that ended, because their data ids mean nothing to the next one. */
+export function forgetSessionDataBreakpoints(sessionId: number): void {
+    if (dataBreakpoints().some((b) => b.sessionId === sessionId)) setDataBreakpoints(dataBreakpoints().filter((b) => b.sessionId !== sessionId));
+}
+
 export function setBreakpointsActive(active: boolean): void {
     setBreakpointsActiveSignal(active);
     persist();
     breakpointsChanged.fire([...new Set(breakpoints().map((b) => b.path))]);
+    otherBreakpointsChanged.fire();
 }
 
 /** Moves breakpoints after edits shifted their lines. Does not resend them, VS Code waits for a save too. */
@@ -164,9 +239,16 @@ export function enabledExceptionFilters(type: string): string[] {
     return exceptions().enabled[type] ?? [];
 }
 
+function iconKind(breakpoint: Breakpoint | FunctionBreakpoint | DataBreakpoint): string {
+    if ('dataId' in breakpoint) return 'debug-breakpoint-data';
+    if ('name' in breakpoint) return 'debug-breakpoint-function';
+    if (breakpoint.logMessage) return 'debug-breakpoint-log';
+    return breakpoint.condition || breakpoint.hitCondition ? 'debug-breakpoint-conditional' : 'debug-breakpoint';
+}
+
 /** The codicon of a breakpoint glyph, and whether it draws hollow because no adapter verified it. */
-export function breakpointIcon(breakpoint: Breakpoint, sessionActive: boolean): { icon: string; unverified: boolean } {
-    const kind = breakpoint.logMessage ? 'debug-breakpoint-log' : breakpoint.condition || breakpoint.hitCondition ? 'debug-breakpoint-conditional' : 'debug-breakpoint';
+export function breakpointIcon(breakpoint: Breakpoint | FunctionBreakpoint | DataBreakpoint, sessionActive: boolean): { icon: string; unverified: boolean } {
+    const kind = iconKind(breakpoint);
     if (!breakpoint.enabled || !breakpointsActive()) return { icon: `${kind}-disabled`, unverified: false };
     const verified = !sessionActive || (status().get(breakpoint.id)?.verified ?? false);
     return verified ? { icon: kind, unverified: false } : { icon: `${kind}-unverified`, unverified: true };

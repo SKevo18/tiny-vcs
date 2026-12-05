@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { RemoteError, Rpc, type Transport } from './protocol';
+import { orderedSender, RemoteError, Rpc, type Transport } from './protocol';
 
 function pair(): [Rpc, Rpc] {
     const listeners: [((data: string) => void)[], ((data: string) => void)[]] = [[], []];
@@ -61,5 +61,29 @@ describe('Rpc', () => {
         host.handle('echo', (value: unknown) => value);
         const value = { toJSON: () => ({ $mid: 1, scheme: 'file', path: '/a' }) };
         expect(await window.request('echo', value)).toEqual({ $mid: 1, scheme: 'file', path: '/a' });
+    });
+});
+
+describe('orderedSender', () => {
+    test('starts each send after the previous one settled, and goes on after a failure', async () => {
+        const started: string[] = [];
+        const errors: unknown[] = [];
+        const sends = new Map<string, PromiseWithResolvers<void>>();
+        const send = orderedSender((data) => {
+            started.push(data);
+            const pending = Promise.withResolvers<void>();
+            sends.set(data, pending);
+            return pending.promise;
+        }, (err) => errors.push(err));
+        for (const data of ['a', 'b', 'c']) send(data);
+        await Promise.resolve();
+        expect(started).toEqual(['a']);
+        sends.get('a')?.resolve();
+        await Bun.sleep(0);
+        expect(started).toEqual(['a', 'b']);
+        sends.get('b')?.reject(new Error('lost b'));
+        await Bun.sleep(0);
+        expect(started).toEqual(['a', 'b', 'c']);
+        expect(errors).toHaveLength(1);
     });
 });

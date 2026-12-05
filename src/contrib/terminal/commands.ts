@@ -8,7 +8,7 @@ import { setLayout } from '../../workbench/layout';
 import { showInputBox } from '../../workbench/quickinput';
 import type { TerminalInstance } from './instance';
 import { activeTerminal, allTerminals, createTerminal, type CreateOptions, focusRelative, killTerminal, revealTerminal } from './state';
-import { pickAndRunTask, reRunTask } from './tasks';
+import { pickAndRunTask, reRunTask, runGroupTask } from './tasks';
 
 const CATEGORY = 'Terminal';
 
@@ -99,6 +99,8 @@ function terminalCommands(): Command[] {
         { id: id('rename'), title: 'Rename', category: CATEGORY, run: withActive(rename) },
         { id: 'workbench.action.tasks.runTask', title: 'Run Task', category: 'Tasks', run: pickAndRunTask },
         { id: 'workbench.action.tasks.reRunTask', title: 'Rerun Last Task', category: 'Tasks', run: reRunTask },
+        { id: 'workbench.action.tasks.build', title: 'Run Build Task', category: 'Tasks', run: () => runGroupTask('build') },
+        { id: 'workbench.action.tasks.test', title: 'Run Test Task', category: 'Tasks', run: () => runGroupTask('test') },
     ];
 }
 
@@ -122,6 +124,7 @@ function shellFirstRules(): KeybindingRule[] {
 function terminalKeybindings(): KeybindingRule[] {
     const send = (key: string, text: string, when = 'terminalFocus && isMac'): KeybindingRule => ({ key, command: 'workbench.action.terminal.sendSequence', args: { text }, when });
     return [
+        { key: 'mod+shift+b', command: 'workbench.action.tasks.build' },
         { key: 'mod+\\', command: 'workbench.action.terminal.split', when: 'terminalFocus && isMac' },
         { key: 'ctrl+shift+5', command: 'workbench.action.terminal.split', when: 'terminalFocus' },
         { key: 'mod+shift+]', command: 'workbench.action.terminal.focusNext', when: 'terminalFocus' },

@@ -5,7 +5,7 @@ import { call } from '../../lib/rpc';
 import { isViewVisible, showPanelView, showView } from '../../workbench/layout';
 import { workspaceRoot } from '../../workspace';
 import { configuredShell } from './config';
-import { TerminalInstance } from './instance';
+import { type PseudoBackend, TerminalInstance } from './instance';
 
 export interface TerminalGroup {
     id: number;
@@ -16,6 +16,11 @@ export interface CreateOptions {
     cwd?: string;
     name?: string;
     command?: string;
+    /** Runs this program instead of the configured shell. */
+    shell?: string;
+    args?: string[];
+    env?: Record<string, string>;
+    pseudo?: PseudoBackend;
     /** Adds the terminal to the group of this one, side by side. */
     splitFrom?: TerminalInstance;
 }
@@ -60,7 +65,7 @@ export function createTerminal(options: CreateOptions = {}): TerminalInstance {
     const root = workspaceRoot();
     const cwd = options.cwd ?? options.splitFrom?.launch.cwd ?? root ?? '';
     const instance = new TerminalInstance(
-        { cwd, name: options.name ?? defaultName(), shell: configuredShell(), command: options.command, linkRoots: root ? [root] : [] },
+        { cwd, name: options.name ?? defaultName(), shell: options.shell ?? configuredShell(), args: options.args, env: options.env, command: options.command, pseudo: options.pseudo, linkRoots: root ? [root] : [] },
         { onFocus: setActiveTerminal, onClose: (t) => killTerminal(t) },
     );
     const from = options.splitFrom;

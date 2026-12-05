@@ -3,6 +3,31 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.1] - 2026-12-05
+
+### Features
+
+- **extensions**: Webviews in views and editor tabs, plus custom editors and panel restore. GitLens' Commit Graph, draw.io and AI chat extensions render
+- **extensions**: The `vscode.debug` API with contributed debuggers, adapter factories, trackers, child sessions, function breakpoints and data breakpoints. Tested with debugpy, Delve, js-debug and Java
+- **extensions**: Task providers, pseudoterminal tasks, problem matchers, plus `dependsOn`, groups and background tasks in tasks.json
+- **testing**: A Testing view for extension test controllers, with coverage
+- **extensions**: The authentication API with a built-in GitHub provider, extension source controls in Source Control, and the `vscode.git` API backed by Tiny VSC's Git
+- **extensions**: Dependencies on VS Code built-ins that Tiny VSC covers, like `vscode.git`, `vscode.html-language-features` and the language basics, count as installed
+- **extensions**: Semantic highlighting, ghost text completions, linked editing, workspace symbols, call and type hierarchy, inline values and debug hover expressions
+- **extensions**: Read-only tabs for virtual documents such as Git revisions and content providers
+- **extensions**: Extensions are always told telemetry is off and nothing is sent. The `telemetry.logExtensionEvents` setting writes their events to a local file instead
+- **workbench**: Cmd/Ctrl+A, undo and redo work in every text field, and the Edit menu has Select All
+- **workbench**: Codicons in quick pick labels, and group labels sit on the first row of their group
+- **workbench**: A draggable gap between a view container's top content and its first section
+
+### Bug fixes
+
+- **extensions**: Each extension in the Node host gets its own `vscode` object, and `window.activeTextEditor` follows the editor
+- **extensions**: Messages to the Node host keep their order, and extensions wait for their dependencies before activating
+- **extensions**: Installs pick the build for this platform, large downloads stream to disk, and extensions with a `main` entry run in the Node host
+- **extensions**: `workspace.fs.copy` honours `overwrite`, `readFile` returns a Buffer in the Node host, and globs with braces work
+- **scm**: More padding in the commit message box
+
 ## [0.1.0] - 2026-12-05
 
 ### Features

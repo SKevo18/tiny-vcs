@@ -335,26 +335,57 @@ export class SemanticTokens {
     ) {}
 }
 
-/** Builds semantic tokens. Tiny VSC ignores semantic token providers, so the data is only collected. */
+/** VS Code's builder. Tokens may come in any order, `build` sorts and delta encodes them. */
 export class SemanticTokensBuilder {
-    readonly #data: number[] = [];
-    #line = 0;
-    #char = 0;
+    readonly #tokens: number[] = [];
+    readonly #types = new Map<string, number>();
+    readonly #modifiers = new Map<string, number>();
+    readonly #legend: boolean;
+
+    constructor(legend?: SemanticTokensLegend) {
+        this.#legend = legend !== undefined;
+        legend?.tokenTypes.forEach((type, index) => this.#types.set(type, index));
+        legend?.tokenModifiers.forEach((modifier, index) => this.#modifiers.set(modifier, index));
+    }
 
     push(line: number | Range, char: number | string, length?: number | string[], tokenType?: number, tokenModifiers = 0): void {
-        const [l, c, len, type, mods] = line instanceof Range ? [line.start.line, line.start.character, line.end.character - line.start.character, 0, 0] : [line, char as number, length as number, tokenType ?? 0, tokenModifiers];
-        const deltaLine = l - this.#line;
-        this.#data.push(deltaLine, deltaLine === 0 ? c - this.#char : c, len, type, mods);
-        this.#line = l;
-        this.#char = c;
+        if (!(line instanceof Range)) {
+            this.#tokens.push(line, char as number, length as number, tokenType ?? 0, tokenModifiers);
+            return;
+        }
+        if (!this.#legend) throw new Error('Legend must be provided in constructor');
+        if (line.start.line !== line.end.line) throw new Error('`range` cannot span multiple lines');
+        const type = this.#types.get(char as string);
+        if (type === undefined) throw new Error('`tokenType` is not in the provided legend');
+        let bits = 0;
+        for (const modifier of (length as string[] | undefined) ?? []) {
+            const index = this.#modifiers.get(modifier);
+            if (index === undefined) throw new Error('`tokenModifier` is not in the provided legend');
+            bits |= 1 << index;
+        }
+        this.#tokens.push(line.start.line, line.start.character, line.end.character - line.start.character, type, bits);
     }
 
     build(resultId?: string): SemanticTokens {
-        return new SemanticTokens(Uint32Array.from(this.#data), resultId);
+        const count = this.#tokens.length / 5;
+        const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => this.#tokens[a * 5] - this.#tokens[b * 5] || this.#tokens[a * 5 + 1] - this.#tokens[b * 5 + 1]);
+        const data = new Uint32Array(this.#tokens.length);
+        let lastLine = 0;
+        let lastChar = 0;
+        order.forEach((token, i) => {
+            const [line, char, length, type, modifiers] = this.#tokens.slice(token * 5, token * 5 + 5);
+            data.set([line - lastLine, line === lastLine ? char - lastChar : char, length, type, modifiers], i * 5);
+            lastLine = line;
+            lastChar = char;
+        });
+        return new SemanticTokens(data, resultId);
     }
 }
 
 export class InlineCompletionItem {
+    filterText?: string;
+    completeBracketPairs?: boolean;
+
     constructor(
         public insertText: string | SnippetString,
         public range?: Range,
@@ -363,10 +394,14 @@ export class InlineCompletionItem {
 }
 
 export class InlineCompletionList {
+    commands?: Command[];
+
     constructor(public items: InlineCompletionItem[]) {}
 }
 
 export class CallHierarchyItem {
+    tags?: SymbolTag[];
+
     constructor(
         public kind: SymbolKind,
         public name: string,
@@ -377,4 +412,165 @@ export class CallHierarchyItem {
     ) {}
 }
 
-export class TypeHierarchyItem extends CallHierarchyItem {}
+export class CallHierarchyIncomingCall {
+    constructor(
+        public from: CallHierarchyItem,
+        public fromRanges: Range[],
+    ) {}
+}
+
+export class CallHierarchyOutgoingCall {
+    constructor(
+        public to: CallHierarchyItem,
+        public fromRanges: Range[],
+    ) {}
+}
+
+export class TypeHierarchyItem {
+    tags?: SymbolTag[];
+
+    constructor(
+        public kind: SymbolKind,
+        public name: string,
+        public detail: string,
+        public uri: Uri,
+        public range: Range,
+        public selectionRange: Range,
+    ) {}
+}
+
+export class DocumentDropOrPasteEditKind {
+    static readonly Empty = new DocumentDropOrPasteEditKind('');
+    static readonly Text = new DocumentDropOrPasteEditKind('text');
+    static readonly TextUpdateImports = DocumentDropOrPasteEditKind.Text.append('updateImports');
+
+    constructor(public readonly value: string) {}
+
+    append(...parts: string[]): DocumentDropOrPasteEditKind {
+        return new DocumentDropOrPasteEditKind([this.value, ...parts].filter(Boolean).join('.'));
+    }
+
+    intersects(other: DocumentDropOrPasteEditKind): boolean {
+        return this.contains(other) || other.contains(this);
+    }
+
+    contains(other: DocumentDropOrPasteEditKind): boolean {
+        return this.value === '' || other.value === this.value || other.value.startsWith(`${this.value}.`);
+    }
+}
+
+export class DocumentDropEdit {
+    handledMimeType?: string;
+    yieldTo?: DocumentDropOrPasteEditKind[];
+    additionalEdit?: WorkspaceEdit;
+
+    constructor(
+        public insertText: string | SnippetString,
+        public title?: string,
+        public kind?: DocumentDropOrPasteEditKind,
+    ) {}
+}
+
+export class DocumentPasteEdit {
+    yieldTo?: DocumentDropOrPasteEditKind[];
+    additionalEdit?: WorkspaceEdit;
+
+    constructor(
+        public insertText: string | SnippetString,
+        public title: string,
+        public kind: DocumentDropOrPasteEditKind,
+    ) {}
+}
+
+export enum DocumentPasteTriggerKind {
+    Automatic = 0,
+    PasteAs = 1,
+}
+
+export class DataTransferItem {
+    constructor(public readonly value: unknown) {}
+
+    async asString(): Promise<string> {
+        return typeof this.value === 'string' ? this.value : JSON.stringify(this.value);
+    }
+
+    asFile(): undefined {
+        return undefined;
+    }
+}
+
+export class DataTransfer {
+    readonly #items = new Map<string, DataTransferItem>();
+
+    get(mimeType: string): DataTransferItem | undefined {
+        return this.#items.get(mimeType.toLowerCase());
+    }
+
+    set(mimeType: string, value: DataTransferItem): void {
+        this.#items.set(mimeType.toLowerCase(), value);
+    }
+
+    forEach(callback: (item: DataTransferItem, mimeType: string, transfer: DataTransfer) => void, thisArg?: unknown): void {
+        for (const [mimeType, item] of this.#items) callback.call(thisArg, item, mimeType, this);
+    }
+
+    *[Symbol.iterator](): IterableIterator<[string, DataTransferItem]> {
+        yield* this.#items;
+    }
+}
+
+export class LinkedEditingRanges {
+    constructor(
+        public readonly ranges: Range[],
+        public readonly wordPattern?: RegExp,
+    ) {}
+}
+
+export class EvaluatableExpression {
+    constructor(
+        public readonly range: Range,
+        public readonly expression?: string,
+    ) {}
+}
+
+export class InlineValueText {
+    constructor(
+        public readonly range: Range,
+        public readonly text: string,
+    ) {}
+}
+
+export class InlineValueVariableLookup {
+    constructor(
+        public readonly range: Range,
+        public readonly variableName?: string,
+        public readonly caseSensitiveLookup = true,
+    ) {}
+}
+
+export class InlineValueEvaluatableExpression {
+    constructor(
+        public readonly range: Range,
+        public readonly expression?: string,
+    ) {}
+}
+
+export enum InlineCompletionTriggerKind {
+    Invoke = 0,
+    Automatic = 1,
+}
+
+export class SemanticTokensEdit {
+    constructor(
+        public readonly start: number,
+        public readonly deleteCount: number,
+        public readonly data?: Uint32Array,
+    ) {}
+}
+
+export class SemanticTokensEdits {
+    constructor(
+        public readonly edits: SemanticTokensEdit[],
+        public readonly resultId?: string,
+    ) {}
+}

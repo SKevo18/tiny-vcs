@@ -3,6 +3,8 @@ import type { DiagnosticDto, LocationDto, MarkdownDto, PositionDto, RangeDto, Te
 import type { HostConnection } from './connection';
 import { toMonacoRange, toRangeDto } from './documents';
 import { CORE_REGISTRARS, toSelector } from './languages';
+import { disposeProviderEvents, fireProviderChanged, providerChanged } from './languages-events';
+import { FEATURE_REGISTRARS } from './languages-features';
 import { ask, command, markdown, position, type Registrar, textEdit } from './provider-utils';
 
 interface SignatureHelpDto {
@@ -42,6 +44,7 @@ function signatureHelp(c: HostConnection, h: number, s: monaco.languages.Languag
 
 function inlayHints(c: HostConnection, h: number, s: monaco.languages.LanguageSelector): monaco.IDisposable {
     return monaco.languages.registerInlayHintsProvider(s, {
+        onDidChangeInlayHints: providerChanged(c, h),
         provideInlayHints: async (model, range, token) => {
             const hints = (await ask<InlayHintDto[]>(c, h, 'inlayHints', model, token, toRangeDto(range))) ?? [];
             return {
@@ -76,10 +79,13 @@ const MORE_REGISTRARS: Record<string, Registrar> = {
     signatureHelp,
     inlayHints: (c, h, s) => inlayHints(c, h, s),
     documentColor: (c, h, s) => colors(c, h, s),
-    foldingRange: (c, h, s) =>
-        monaco.languages.registerFoldingRangeProvider(s, {
+    foldingRange: (c, h, s) => {
+        const provider: monaco.languages.FoldingRangeProvider = {
+            onDidChange: (listener) => providerChanged(c, h)(() => listener(provider)),
             provideFoldingRanges: async (model, _context, token) => ((await ask<{ start: number; end: number; kind?: number }[]>(c, h, 'foldingRange', model, token)) ?? []).map((r) => ({ start: r.start + 1, end: r.end + 1, kind: r.kind ? FOLDING_KINDS[r.kind] : undefined })),
-        }),
+        };
+        return monaco.languages.registerFoldingRangeProvider(s, provider);
+    },
     documentLink: (c, h, s) =>
         monaco.languages.registerLinkProvider(s, {
             provideLinks: async (model, token) => ({ links: ((await ask<{ range: RangeDto; url?: string; tooltip?: string }[]>(c, h, 'documentLink', model, token)) ?? []).map((l) => ({ range: toMonacoRange(l.range), url: l.url, tooltip: l.tooltip })) }),
@@ -154,13 +160,15 @@ export function installLanguages(connection: HostConnection): void {
     const registrations = new Map<number, monaco.IDisposable>();
     const configurations: monaco.IDisposable[] = [];
     connection.rpc.handle('$registerProvider', (handle: number, feature: string, selector: Parameters<typeof toSelector>[0], metadata: Record<string, unknown> | null) => {
-        const register = CORE_REGISTRARS[feature] ?? MORE_REGISTRARS[feature];
+        const register = CORE_REGISTRARS[feature] ?? MORE_REGISTRARS[feature] ?? FEATURE_REGISTRARS[feature];
         if (register) registrations.set(handle, register(connection, handle, toSelector(selector), metadata));
     });
     connection.rpc.handle('$unregisterProvider', (handle: number) => {
         registrations.get(handle)?.dispose();
         registrations.delete(handle);
+        disposeProviderEvents(connection, handle);
     });
+    connection.rpc.handle('$providerChanged', (handle: number) => fireProviderChanged(connection, handle));
     connection.rpc.handle('$setDiagnostics', (owner: string, entries: [string, DiagnosticDto[]][]) => setDiagnostics(`ext:${connection.id}:${owner}`, entries));
     connection.rpc.handle('$getLanguages', () => monaco.languages.getLanguages().map((l) => l.id));
     connection.rpc.handle('$setLanguageConfiguration', (languageId: string, configuration: unknown) => {
@@ -171,5 +179,6 @@ export function installLanguages(connection: HostConnection): void {
         registrations.clear();
         for (const configuration of configurations.splice(0)) configuration.dispose();
         clearDiagnostics(`ext:${connection.id}:`);
+        disposeProviderEvents(connection);
     });
 }

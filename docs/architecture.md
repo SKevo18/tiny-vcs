@@ -200,6 +200,10 @@ Visibility, sizes and the active view of each location persist per workspace in 
 Every `ViewSection` rendered inside a view container joins that container's section group, so users can drag the
 border between open sections like VS Code's split view. Sizes persist per container and section `id` (or title)
 in `workbench.viewSections`, and double-clicking a border resets the container.
+The top area of a `hasViews` container (its `component`) keeps an 8px gap to the first section. The sash below it
+grows the area, never below the content's own height plus that gap. The height persists per container in
+`workbench.viewContainerTops`, and double-clicking the sash goes back to the natural height. A view dropped on the
+top area goes before the first section.
 
 ## Conventions
 

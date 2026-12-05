@@ -63,22 +63,34 @@ export interface Inspection {
     languageIds?: string[];
 }
 
+/** The `[language]` sections of one settings layer as written, with their flat keys. */
+function languageSections(flat: Record<string, unknown>): Record<string, Tree> {
+    return Object.fromEntries(Object.entries(flat).filter((entry): entry is [string, Tree] => /^\[.+\]$/.test(entry[0]) && isTree(entry[1])));
+}
+
 /** The settings the window sent, resolved the way VS Code does. Workspace beats user, and user beats defaults. */
 export class ConfigurationModel {
     readonly #defaults: Layer;
     readonly #user: Layer;
     readonly #workspace: Layer;
     readonly #merged: Tree;
+    /** `[language]` sections merged over the layers, so `get('[xml]')` returns them like VS Code. */
+    readonly #sections: Record<string, Tree>;
 
     constructor(data: ConfigurationDto) {
         this.#defaults = toTree(data.defaults);
         this.#user = toTree(data.user);
         this.#workspace = toTree(data.workspace);
         this.#merged = merge(merge(this.#defaults.tree, this.#user.tree), this.#workspace.tree);
+        this.#sections = {};
+        for (const layer of [data.defaults, data.user, data.workspace]) {
+            for (const [key, section] of Object.entries(languageSections(layer))) this.#sections[key] = { ...this.#sections[key], ...section };
+        }
     }
 
     /** The merged value for a full key, with `[language]` sections applied when a language is given. */
     get(key: string, languageId?: string): unknown {
+        if (Object.hasOwn(this.#sections, key)) return this.#sections[key];
         if (languageId) {
             for (const layer of [this.#workspace, this.#user, this.#defaults]) {
                 const scoped = layer.overrides[languageId];

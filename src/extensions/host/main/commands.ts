@@ -1,11 +1,12 @@
 import * as monaco from 'monaco-editor';
-import { openFile } from '../../../editor/editors';
 import { executeCommand, getCommand, paletteCommands, registerCommand } from '../../../lib/commands';
 import { setContext } from '../../../lib/context';
+import { call } from '../../../lib/rpc';
 import type { Disposer } from '../../../lib/emitter';
 import type { CommandDto } from '../dto';
 import { fireActivationEvent } from './activation';
 import type { HostConnection } from './connection';
+import { type ShowOptions, showUri } from './documents';
 import { liveConnections } from './hosts';
 
 const owners = new Map<string, HostConnection>();
@@ -17,8 +18,14 @@ function marshal(args: unknown[]): unknown[] {
     return args.map((arg) => (arg instanceof monaco.Uri ? arg.toJSON() : Array.isArray(arg) ? marshal(arg) : arg));
 }
 
-function isUriJson(value: unknown): value is { scheme: string; path: string; fsPath?: string } {
+function isUriJson(value: unknown): value is { scheme: string; authority?: string; path: string; query?: string; fragment?: string } {
     return typeof value === 'object' && value !== null && '$mid' in value && value.$mid === 1 && 'scheme' in value;
+}
+
+/** VS Code's `columnOrOptions` argument of `vscode.open` and `vscode.openWith`. */
+function showOptions(columnOrOptions: unknown): ShowOptions {
+    if (typeof columnOrOptions === 'object' && columnOrOptions !== null) return columnOrOptions;
+    return { viewColumn: typeof columnOrOptions === 'number' ? columnOrOptions : undefined };
 }
 
 /** Tiny VSC's own commands take file paths where VS Code passes Uris. */
@@ -52,7 +59,13 @@ export function runCommandDto(connection: HostConnection, command: CommandDto | 
 
 async function executeFromHost(caller: HostConnection, id: string, args: unknown[]): Promise<unknown> {
     if (id === 'setContext') return setContext(String(args[0]), args[1]);
-    if (id === 'vscode.open' && isUriJson(args[0])) return openFile(monaco.Uri.from({ scheme: 'file', path: args[0].path }).fsPath);
+    if ((id === 'vscode.open' || id === 'vscode.openWith') && isUriJson(args[0])) {
+        const { scheme, authority, path, query, fragment } = args[0];
+        const uri = monaco.Uri.from({ scheme, authority, path, query, fragment });
+        if (scheme === 'http' || scheme === 'https' || scheme === 'mailto') return call('fs.openExternal', { target: uri.toString(true) });
+        await showUri(uri, showOptions(id === 'vscode.open' ? args[1] : args[2]));
+        return undefined;
+    }
     const owner = owners.get(id);
     if (owner && owner !== caller) return owner.rpc.request('$executeCommand', id, args);
     if (!owner && !getCommand(id)) await fireActivationEvent(`onCommand:${id}`);

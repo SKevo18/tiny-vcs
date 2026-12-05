@@ -5009,7 +5009,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-vsc"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -5027,7 +5027,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-vsc-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -5059,7 +5059,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-vsc-web"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",

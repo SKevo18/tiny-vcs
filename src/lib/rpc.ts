@@ -53,6 +53,11 @@ function bridgeConfig(): { url: string; token: string } {
 
 const { url: bridgeUrl, token: bridgeToken } = bridgeConfig();
 
+/** The tiny-vsc-web bridge's address and token in browser mode, for URLs the browser loads from it directly. */
+export function bridgeAddress(): { url: string; token: string } {
+    return { url: bridgeUrl, token: bridgeToken };
+}
+
 type SocketMessage = { id: number; ok?: unknown; err?: { code: string; message: string } } | { topic: string; payload: unknown };
 
 interface PendingCall {

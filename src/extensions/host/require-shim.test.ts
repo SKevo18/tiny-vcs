@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type CommonJsFactory, runCommonJs, workerScript } from './require-shim';
+import { type CommonJsFactory, runCommonJs, VscodeModules, workerScript } from './require-shim';
 
 describe('runCommonJs', () => {
     test('runs a bundle with module.exports and this bound to exports', () => {
@@ -46,5 +46,25 @@ describe('workerScript', () => {
         const factory = scope.__tinyVscFactory;
         expect(factory).toBeDefined();
         expect(runCommonJs(factory as CommonJsFactory, '/x.js', { vscode: { version: '9' } })).toEqual({ value: '9' });
+    });
+});
+
+describe('VscodeModules', () => {
+    test('each extension gets its own API, also through a real path, and folder prefixes do not match', () => {
+        const modules = new VscodeModules<string>();
+        modules.add(['/tmp/exts/go', '/private/tmp/exts/go'], 'go');
+        modules.add(['/tmp/exts/go-tools/'], 'tools');
+        expect(modules.resolve('/private/tmp/exts/go/dist/goMain.js')).toBe('go');
+        expect(modules.resolve('/tmp/exts/go/node_modules/x/index.js')).toBe('go');
+        expect(modules.resolve('/tmp/exts/go-tools/out/main.js')).toBe('tools');
+        expect(modules.resolve('')).toBe('tools');
+    });
+
+    test('nested folders pick the deepest, and Windows paths ignore case and separators', () => {
+        const modules = new VscodeModules<string>(true);
+        modules.add(['C:\\Exts\\outer'], 'outer');
+        modules.add(['C:\\Exts\\outer\\inner'], 'inner');
+        expect(modules.resolve('c:/exts/OUTER/inner/main.js')).toBe('inner');
+        expect(modules.resolve('C:\\Exts\\outer\\main.js')).toBe('outer');
     });
 });

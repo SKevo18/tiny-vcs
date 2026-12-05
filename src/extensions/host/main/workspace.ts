@@ -8,6 +8,7 @@ import type { FileChangeDto, FileStatDto } from '../dto';
 import { activateById } from './activation';
 import type { HostConnection } from './connection';
 import { stateKey } from './hosts';
+import { gitFileBase64 } from './git-api';
 
 function fsError(name: string, message: string): Error {
     const error = new Error(message);
@@ -64,7 +65,7 @@ function installFileSystem(connection: HostConnection) {
         const entries = await fsCall<{ name: string; kind: string; symlink: boolean }[]>('fs.readDir', { path: pathOf(uri) }, uri);
         return entries.map((e) => [e.name, fileType(e.kind, e.symlink)]);
     });
-    connection.rpc.handle('$fsReadFile', (uri: string) => fsCall<string>('fs.readBinary', { path: pathOf(uri) }, uri));
+    connection.rpc.handle('$fsReadFile', (uri: string) => (uri.startsWith('git:') ? gitFileBase64(uri) : fsCall<string>('fs.readBinary', { path: pathOf(uri) }, uri)));
     connection.rpc.handle('$fsWriteFile', (uri: string, base64: string) => fsCall('exthost.writeBinary', { path: pathOf(uri), base64 }, uri));
     connection.rpc.handle('$fsCreateDirectory', (uri: string) => fsCall('fs.createDir', { path: pathOf(uri) }, uri));
     connection.rpc.handle('$fsDelete', async (uri: string, options: { useTrash?: boolean }) => {
@@ -73,11 +74,11 @@ function installFileSystem(connection: HostConnection) {
     });
     connection.rpc.handle('$fsRename', async (from: string, to: string, options: { overwrite?: boolean }) => {
         if (!options.overwrite && (await exists(pathOf(to)))) throw fsError('FileExists', `${to} already exists`);
-        await fsCall('fs.rename', { from: pathOf(from), to: pathOf(to) }, from);
+        await fsCall('fs.rename', { from: pathOf(from), to: pathOf(to), overwrite: options.overwrite === true }, from);
     });
     connection.rpc.handle('$fsCopy', async (from: string, to: string, options: { overwrite?: boolean }) => {
         if (!options.overwrite && (await exists(pathOf(to)))) throw fsError('FileExists', `${to} already exists`);
-        await fsCall('fs.copy', { from: pathOf(from), to: pathOf(to) }, from);
+        await fsCall('fs.copy', { from: pathOf(from), to: pathOf(to), overwrite: options.overwrite === true }, from);
     });
 }
 

@@ -2,17 +2,20 @@ import * as monaco from 'monaco-editor';
 import { createEffect, createRoot } from 'solid-js';
 import { registerEditorContribution } from '../../../editor/contributions';
 import { acquireDocument, createUntitledDocument, getDocument, saveAllDocuments, saveDocument, setDocumentLanguage } from '../../../editor/documents';
-import { activeCodeEditor, openFile } from '../../../editor/editors';
+import { activeCodeEditor, activeInput, openUri } from '../../../editor/editors';
+import { isVirtualScheme, registerVirtualScheme, resolveVirtualModel } from '../../../editor/virtualDocuments';
 import { bus } from '../../../lib/bus';
 import { debounce } from '../../../lib/emitter';
 import type { ContentChangeDto, DocumentDto, EditorDto, EditorsDto, RangeDto, SelectionDto, TextEditDto } from '../dto';
 import type { HostConnection } from './connection';
+import { installContentProviders } from './content-providers';
 import { liveConnections } from './hosts';
+import { gitDocumentModel } from './git-api';
 
 const MAX_SYNC_LENGTH = 50 * 1024 * 1024;
 
 export function syncable(model: monaco.editor.ITextModel): boolean {
-    return (model.uri.scheme === 'file' || model.uri.scheme === 'untitled') && model.getValueLength() < MAX_SYNC_LENGTH && !model.isDisposed();
+    return (model.uri.scheme === 'file' || model.uri.scheme === 'untitled' || isVirtualScheme(model.uri.scheme)) && model.getValueLength() < MAX_SYNC_LENGTH && !model.isDisposed();
 }
 
 export function documentPath(model: monaco.editor.ITextModel): string {
@@ -137,6 +140,7 @@ function watchEditor(editor: monaco.editor.ICodeEditor): () => void {
 
 /** Starts mirroring documents and editors to the hosts. Runs once. */
 export function watchDocuments(): void {
+    registerVirtualScheme('git', gitDocumentModel);
     for (const model of monaco.editor.getModels()) track(model);
     monaco.editor.onDidCreateModel((model) => queueMicrotask(() => track(model)));
     registerEditorContribution(watchEditor);
@@ -151,6 +155,7 @@ export async function modelFor(uri: string): Promise<monaco.editor.ITextModel> {
     const parsed = monaco.Uri.parse(uri);
     const existing = monaco.editor.getModel(parsed);
     if (existing) return existing;
+    if (parsed.scheme !== 'file' && parsed.scheme !== 'untitled') return resolveVirtualModel(parsed);
     const doc = await acquireDocument(parsed.fsPath);
     return doc.model;
 }
@@ -188,22 +193,41 @@ function installEditing(connection: HostConnection) {
     });
 }
 
-async function showTextDocument(uri: string, options: { viewColumn?: number; preserveFocus?: boolean; preview?: boolean; selection?: RangeDto }): Promise<string> {
-    const parsed = monaco.Uri.parse(uri);
-    const path = parsed.scheme === 'untitled' ? `untitled:${parsed.path}` : parsed.fsPath;
-    const selection = options.selection ? { line: options.selection.start.line + 1, column: options.selection.start.character + 1, endLine: options.selection.end.line + 1, endColumn: options.selection.end.character + 1 } : undefined;
-    await openFile(path, { preview: options.preview, preserveFocus: options.preserveFocus, selection, sideBySide: options.viewColumn === -2 });
+export interface ShowOptions {
+    viewColumn?: number;
+    preserveFocus?: boolean;
+    preview?: boolean;
+    selection?: RangeDto;
+}
+
+/**
+ * Opens a URI like `window.showTextDocument` and waits until its text editor shows it, so the hosts know the
+ * new active editor before the call returns. Resolves undefined when the URI opened in another kind of editor, like an image.
+ */
+export async function showUri(uri: monaco.Uri, options: ShowOptions): Promise<monaco.editor.ICodeEditor | undefined> {
+    const range = options.selection;
+    const selection = range ? { line: range.start.line + 1, column: range.start.character + 1, endLine: range.end.line + 1, endColumn: range.end.character + 1 } : undefined;
+    await openUri(uri, { preview: options.preview, preserveFocus: options.preserveFocus, selection, sideBySide: options.viewColumn === -2 });
     for (let attempt = 0; attempt < 40; attempt++) {
+        const kind = activeInput()?.kind;
+        if (kind !== 'file' && kind !== 'virtual') return undefined;
         const editor = activeCodeEditor();
         const model = editor?.getModel();
-        if (editor && model?.uri.toString() === parsed.toString()) {
+        if (editor && model?.uri.toString() === uri.toString()) {
             track(model);
             broadcast('$acceptEditors', editorsState());
-            return editorId(editor, model);
+            return editor;
         }
         await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    throw new Error(`Cannot show ${uri}`);
+    return undefined;
+}
+
+async function showTextDocument(uri: string, options: ShowOptions): Promise<string> {
+    const editor = await showUri(monaco.Uri.parse(uri), options);
+    const model = editor?.getModel();
+    if (!editor || !model) throw new Error(`Cannot show ${uri}`);
+    return editorId(editor, model);
 }
 
 function installDocumentRequests(connection: HostConnection) {
@@ -236,4 +260,5 @@ function installDocumentRequests(connection: HostConnection) {
 export function installDocuments(connection: HostConnection): void {
     installEditing(connection);
     installDocumentRequests(connection);
+    installContentProviders(connection);
 }

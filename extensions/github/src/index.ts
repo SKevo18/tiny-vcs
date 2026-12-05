@@ -8,6 +8,7 @@ import { setting } from '@/lib/settings';
 import { notify } from '@/workbench/notifications';
 import { registerStatusItem } from '@/workbench/statusbar';
 import { executeCommand } from '@/lib/commands';
+import { type GitHubAuthApi, githubAuthApi } from './auth';
 import { currentPullRequest } from './branch';
 import { currentBranchPullRequest, watchBranchPullRequests } from './branchPrs';
 import { registerGitHubCommands } from './commands';
@@ -85,7 +86,7 @@ function watchVisibleSignIn(): void {
     }));
 }
 
-export function activate(): void {
+export function activate(): GitHubAuthApi {
     registerGitHubView();
     registerPage('github-pr', PullRequestPage);
     registerPage('github-create-pr', CreatePullRequestPage);
@@ -98,4 +99,5 @@ export function activate(): void {
     registerIntegrations();
     void restoreExpandedCategories();
     watchVisibleSignIn();
+    return githubAuthApi;
 }

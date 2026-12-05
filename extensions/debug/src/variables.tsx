@@ -3,9 +3,10 @@ import { showContextMenu } from '@/workbench/contextmenu';
 import { notify } from '@/workbench/notifications';
 import { showInputBox } from '@/workbench/quickinput';
 import { Codicon } from '@/workbench/ui';
+import { addDataBreakpoint } from './breakpoints';
 import { addWatch } from './launch';
-import { debugVersion, fetchVariables, invalidateDebugViews } from './manager';
-import type { Variable } from './protocol';
+import { debugVersion, fetchVariables, focus, invalidateDebugViews } from './manager';
+import type { DataBreakpointInfoResponse, Variable } from './protocol';
 import type { DebugSession } from './session';
 
 const [expanded, setExpanded] = createSignal<ReadonlyMap<string, boolean>>(new Map());
@@ -56,15 +57,33 @@ async function setValue(session: DebugSession, parentRef: number, variable: Vari
     }
 }
 
+/** Asks the adapter whether the variable can take a data breakpoint, and adds one that breaks when its value changes. */
+async function breakOnValueChange(session: DebugSession, parentRef: number, variable: VariableLike) {
+    try {
+        const frameId = focus()?.session === session ? focus()?.frameId : undefined;
+        const info = await session.request<DataBreakpointInfoResponse>('dataBreakpointInfo', { variablesReference: parentRef, name: variable.name, frameId });
+        if (info.dataId === null) {
+            notify.info(info.description || `${variable.name} cannot take a data breakpoint.`);
+            return;
+        }
+        const accessType = !info.accessTypes || info.accessTypes.includes('write') ? 'write' : info.accessTypes[0];
+        addDataBreakpoint({ dataId: info.dataId, label: info.description || variable.name, accessType, sessionId: session.id });
+    } catch (err) {
+        notify.error(err);
+    }
+}
+
 function variableMenu(event: MouseEvent, session: DebugSession, parentRef: number | undefined, variable: VariableLike) {
     const caps = session.capabilities();
     const canSet = parentRef !== undefined && (caps.supportsSetVariable || (caps.supportsSetExpression && Boolean(variable.evaluateName)));
+    const dataBreakpoint = caps.supportsDataBreakpoints && parentRef !== undefined ? [{ separator: true }, { label: 'Break on Value Change', run: () => breakOnValueChange(session, parentRef, variable) }] : [];
     showContextMenu(event, [
         { label: 'Set Value', disabled: !canSet, run: () => parentRef !== undefined && setValue(session, parentRef, variable) },
         { label: 'Copy Value', run: () => navigator.clipboard.writeText(variable.value) },
         { label: 'Copy as Expression', disabled: !variable.evaluateName, run: () => navigator.clipboard.writeText(variable.evaluateName ?? '') },
         { separator: true },
         { label: 'Add to Watch', disabled: !variable.evaluateName, run: () => addWatch(variable.evaluateName ?? variable.name) },
+        ...dataBreakpoint,
     ]);
 }
 

@@ -104,9 +104,15 @@ async function activate(loader: Loader, dto: ActivateDto): Promise<void> {
     }
     if (running.isActive) return;
     const vscode = createApi(running.info, registry);
-    const module = await loader(running.info, vscode);
-    running.module = module;
-    running.exports = await module.activate?.(createContext(running, dto));
+    try {
+        const module = await loader(running.info, vscode);
+        running.module = module;
+        running.exports = await module.activate?.(createContext(running, dto));
+    } catch (err) {
+        // The window shows only the message, so the stack goes to the Extension Host channel for diagnosis.
+        console.error(`activating ${dto.id} failed`, err);
+        throw err;
+    }
     running.isActive = true;
 }
 

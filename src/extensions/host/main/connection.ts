@@ -7,7 +7,7 @@ import { appInfo } from '../../../lib/platform';
 import { call, on } from '../../../lib/rpc';
 import type { ExtensionDescription } from '../../registry';
 import type { InitData } from '../dto';
-import { Rpc, type Transport } from '../protocol';
+import { orderedSender, Rpc, type Transport } from '../protocol';
 import { workerScript } from '../require-shim';
 
 export type HostKind = 'worker' | 'node';
@@ -167,9 +167,14 @@ export async function startNodeHost(cwd: string): Promise<HostConnection> {
         }),
     ];
     const started = call<{ id: number }>('exthost.start', { script, cwd, env: { VSCODE_PID: '0', ELECTRON_RUN_AS_NODE: '1' }, session: windowSession() });
+    // Each message is its own core call, and the core runs calls concurrently, so sends wait for the previous one.
+    const sendInOrder = orderedSender(
+        (data) => call('exthost.send', { id, json: data }),
+        (err) => log(`[node] cannot send: ${errorMessage(err)}`),
+    );
     connection = new HostConnection('node', 'node', {
         send: (data) => {
-            if (id !== undefined) void call('exthost.send', { id, json: data }).catch((err: unknown) => log(`[node] cannot send: ${errorMessage(err)}`));
+            if (id !== undefined) sendInOrder(data);
         },
         onMessage: (listener) => listeners.push(listener),
         ready: started.then((result) => {

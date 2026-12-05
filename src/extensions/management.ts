@@ -67,12 +67,13 @@ export interface ControlList {
 }
 
 /**
- * How Tiny VSC runs an extension. Declarative ones only contribute data, web ones have a `browser` entry,
- * node ones need the Node extension host.
+ * How Tiny VSC runs an extension. Declarative ones only contribute data. Like VS Code desktop, an extension with a
+ * `main` entry runs in the Node extension host even when it also has a `browser` entry, and only browser-only
+ * extensions run in a web worker.
  */
 export function compatibility(manifest: ExtensionManifest): Compatibility {
-    if (manifest.browser) return 'web';
-    return manifest.main ? 'node' : 'declarative';
+    if (manifest.main) return 'node';
+    return manifest.browser ? 'web' : 'declarative';
 }
 
 function toDescription(installed: InstalledExtension): ExtensionDescription {

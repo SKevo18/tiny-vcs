@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
+import { type Accessor, createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from 'solid-js';
 import { createStore, produce } from 'solid-js/store';
 import { evaluateWhen, whenSignal } from '../../../lib/context';
 import { executeCommand } from '../../../lib/commands';
@@ -6,12 +6,20 @@ import { hasSecondaryEntries, menuActions, menuItems } from '../../../lib/menus'
 import { basename } from '../../../lib/paths';
 import { call } from '../../../lib/rpc';
 import { showContextMenu } from '../../../workbench/contextmenu';
-import { Codicon, EmptyState, FileIcon, Toolbar, type ToolbarAction, ViewSection } from '../../../workbench/ui';
+import { Codicon, EmptyState, FileIcon, IconLabel, Toolbar, type ToolbarAction, ViewSection } from '../../../workbench/ui';
 import type { TreeItemDto, TreeViewOptionsDto } from '../dto';
 import { fireActivationEvent } from './activation';
 import { runCommandDto } from './commands';
 import type { HostConnection } from './connection';
+import { decorationFor } from '../../../workbench/decorations';
 import './tree-view.css';
+import { TreeLabel, TreeTooltip, tooltipHandlers } from './tree-parts';
+
+/** The view title, with the TreeView's `description` after it, like the dimmed text in VS Code's view header. */
+function viewTitle(info: TreeInfo | undefined, fallback: string): string {
+    const title = info?.title ?? fallback;
+    return info?.description ? `${title} ${info.description}` : title;
+}
 
 interface TreeInfo {
     message?: string;
@@ -68,8 +76,9 @@ function dropTrees(matches: (tree: TreeRegistration) => boolean) {
 
 const iconCache = new Map<string, Accessor<string | undefined>>();
 
-/** Loads an extension's icon file as a data URL, because the webview cannot read files directly. */
+/** Loads an extension's icon file as a data URL, because the webview cannot read files directly. Web and data URLs load as they are. */
 function iconUrl(path: string): Accessor<string | undefined> {
+    if (/^(https?|data):/.test(path)) return () => path;
     let cached = iconCache.get(path);
     if (!cached) {
         const [url, setUrl] = createSignal<string | undefined>();
@@ -161,6 +170,15 @@ function createTreeModel(viewId: string, tree: Accessor<TreeRegistration | undef
 
 type TreeModel = ReturnType<typeof createTreeModel>;
 
+/** A row's icon, the TreeItem's own or the file icon of its resource. */
+function RowIcon(props: { item: TreeItemDto }) {
+    return (
+        <Show when={props.item.icon} fallback={<Show when={props.item.resourcePath}>{(path) => (props.item.collapsibleState === 0 ? <FileIcon name={basename(path())} /> : <Codicon name="folder" />)}</Show>}>
+            <ExtensionIcon icon={props.item.icon} />
+        </Show>
+    );
+}
+
 function TreeRow(props: { viewId: string; row: Row; model: TreeModel; tree: TreeRegistration }) {
     const node = () => props.model.nodes[props.row.handle];
     const context = () => ({ view: props.viewId, viewItem: node()?.item.contextValue ?? '' });
@@ -176,6 +194,15 @@ function TreeRow(props: { viewId: string; row: Row; model: TreeModel; tree: Tree
         if (command) void runCommandDto(props.tree.connection, command);
         else toggle();
     };
+    const decoration = () => {
+        const path = node()?.item.resourcePath;
+        return path ? decorationFor(path, node()?.item.collapsibleState !== 0) : undefined;
+    };
+    const hoverHandlers = tooltipHandlers(() => props.tree.connection, props.viewId, () => node()?.item as TreeItemDto);
+    const title = (item: TreeItemDto) => {
+        if (typeof item.tooltip === 'string') return item.tooltip;
+        return item.tooltip || item.resolveTooltip ? undefined : (decoration()?.tooltip ?? item.label);
+    };
     return (
         <Show when={node()}>
             {(current) => (
@@ -183,8 +210,12 @@ function TreeRow(props: { viewId: string; row: Row; model: TreeModel; tree: Tree
                     class="tree-row ext-tree-row"
                     classList={{ selected: props.model.selected() === props.row.handle }}
                     style={{ 'padding-left': `${props.row.depth * 8 + 4}px` }}
-                    title={current().item.tooltip ?? current().item.label}
+                    role={(current().item.accessibilityRole ?? 'treeitem') as JSX.HTMLAttributes<HTMLDivElement>['role']}
+                    aria-label={current().item.accessibilityLabel ?? current().item.label}
+                    title={title(current().item)}
                     onClick={click}
+                    onMouseEnter={hoverHandlers.onMouseEnter}
+                    onMouseLeave={hoverHandlers.onMouseLeave}
                     onContextMenu={(event) => {
                         props.model.select(props.row.handle);
                         const items = menuItems('view/item/context', context(), args());
@@ -205,23 +236,21 @@ function TreeRow(props: { viewId: string; row: Row; model: TreeModel; tree: Tree
                     <Show when={current().item.checked !== undefined}>
                         <input
                             type="checkbox"
+                            title={current().item.checkboxTooltip}
                             checked={current().item.checked}
                             onClick={(event) => event.stopPropagation()}
                             onChange={(event) => props.tree.connection.rpc.notify('$treeCheckbox', props.viewId, props.row.handle, event.currentTarget.checked)}
                         />
                     </Show>
-                    <Show when={current().item.icon} fallback={<Show when={current().item.resourcePath}>{(path) => (current().item.collapsibleState === 0 ? <FileIcon name={basename(path())} /> : <Codicon name="folder" />)}</Show>}>
-                        <ExtensionIcon icon={current().item.icon} />
-                    </Show>
+                    <RowIcon item={current().item} />
                     <span class="tree-label">
-                        {current().item.label}
-                        <Show when={current().item.description}>
-                            <span class="ext-tree-description">{current().item.description}</span>
-                        </Show>
+                        <TreeLabel item={current().item} color={decoration()?.color} />
+                        <Show when={current().item.description}>{(description) => <span class="ext-tree-description"><IconLabel text={description()} /></span>}</Show>
                     </span>
                     <Show when={inline().length}>
                         <Toolbar class="ext-tree-inline" actions={inline()} />
                     </Show>
+                    <Show when={decoration()?.badge}>{(badge) => <span class="ext-tree-badge" style={{ color: decoration()?.color }}>{badge()}</span>}</Show>
                 </div>
             )}
         </Show>
@@ -270,10 +299,13 @@ export function ExtensionTreeView(props: { viewId: string; title: string; when?:
     onCleanup(() => tree()?.connection.rpc.notify('$treeVisibility', props.viewId, false));
     return (
         <Show when={visible()}>
-            <ViewSection id={`ext.${props.viewId}`} title={tree()?.info().title ?? props.title} badge={tree()?.info().badge} actions={titleActions(props.viewId, tree(), model)} grow>
+            <ViewSection id={`ext.${props.viewId}`} title={viewTitle(tree()?.info(), props.title)} badge={tree()?.info().badge} actions={titleActions(props.viewId, tree(), model)} grow>
+                <TreeTooltip />
                 <div class="file-tree ext-tree" role="tree" tabIndex={0}>
                     <Show when={tree()?.info().message}>
-                        <div class="ext-tree-message">{tree()?.info().message}</div>
+                        <div class="ext-tree-message">
+                            <IconLabel text={tree()?.info().message ?? ''} />
+                        </div>
                     </Show>
                     <For each={model.rows()}>{(row) => <TreeRow viewId={props.viewId} row={row} model={model} tree={tree() as TreeRegistration} />}</For>
                     <Show when={model.roots()?.length === 0 || !tree()}>
@@ -303,7 +335,11 @@ function Welcome(props: { viewId: string; welcome?: { contents: string; when?: s
                                 </button>
                             );
                         }
-                        return <p>{line.replaceAll(new RegExp(LINK.source, 'g'), '$1')}</p>;
+                        return (
+                            <p>
+                                <IconLabel text={line.replaceAll(new RegExp(LINK.source, 'g'), '$1')} />
+                            </p>
+                        );
                     }}
                 </For>
             </div>

@@ -1,3 +1,6 @@
+import { contributedDebugger } from '@/extensions/contributions/debuggers';
+import { createAdapterDescriptor, hasDescriptorFactory, type InlineAdapter } from '@/extensions/host/main/debug';
+import type { AdapterDescriptorDto, DebugSessionDto } from '@/extensions/host/runtime/debug-dto';
 import { dirname, join } from '@/lib/paths';
 import { isWindows } from '@/lib/platform';
 import { call } from '@/lib/rpc';
@@ -18,6 +21,8 @@ export interface ResolvedAdapter {
     endpoint: AdapterEndpoint;
     /** Arguments of the launch or attach request. */
     args: LaunchConfig;
+    /** True when an extension supplied the adapter, through its descriptor factory or its `contributes.debuggers` program. */
+    fromExtension?: boolean;
 }
 
 /** A setup problem the user can fix, shown as a notification rather than an error trace. */
@@ -154,8 +159,7 @@ async function resolvePhp(config: LaunchConfig): Promise<ResolvedAdapter> {
     return { endpoint: { kind: 'stdio', command, args: custom?.args ?? [], cwd: cwdOf(config) }, args: config };
 }
 
-/** Finds the adapter for a resolved configuration and checks that it is installed. */
-export async function resolveAdapter(config: LaunchConfig): Promise<ResolvedAdapter> {
+async function builtinAdapter(config: LaunchConfig): Promise<ResolvedAdapter> {
     switch (adapterKind(config.type)) {
         case 'debugpy':
             return resolveDebugpy(config);
@@ -171,4 +175,43 @@ export async function resolveAdapter(config: LaunchConfig): Promise<ResolvedAdap
             throw new AdapterUnavailableError(`Tiny VSC has no debug adapter for type "${config.type}".`, 'Add one to the debug.adapters setting with a command and args.');
         }
     }
+}
+
+type ExecutableDescriptor = Extract<AdapterDescriptorDto, { kind: 'executable' }>;
+
+/** The adapter program of a debugger contribution, which VS Code also hands to descriptor factories. */
+function contributedExecutable(type: string): ExecutableDescriptor | undefined {
+    const entry = contributedDebugger(type);
+    if (!entry?.program) return undefined;
+    if (entry.runtime) return { kind: 'executable', command: entry.runtime, args: [entry.program, ...entry.args] };
+    return { kind: 'executable', command: entry.program, args: entry.args };
+}
+
+function endpointOf(descriptor: AdapterDescriptorDto, inline: InlineAdapter | undefined, config: LaunchConfig): AdapterEndpoint {
+    switch (descriptor.kind) {
+        case 'executable':
+            return { kind: 'stdio', command: descriptor.command, args: descriptor.args, cwd: descriptor.cwd ?? cwdOf(config), env: descriptor.env };
+        case 'server':
+            return { kind: 'tcp', host: descriptor.host ?? '127.0.0.1', port: descriptor.port };
+        case 'pipe':
+            return { kind: 'pipe', path: descriptor.path };
+        case 'inline':
+            if (!inline) throw new Error('The extension returned an inline debug adapter without an implementation.');
+            return { kind: 'inline', adapter: inline };
+    }
+}
+
+/**
+ * Finds the adapter for a resolved configuration and checks that it is installed. An extension's descriptor
+ * factory comes first, then the program its debugger contribution names, then Tiny VSC's own adapters and
+ * the debug.adapters setting.
+ */
+export async function resolveAdapter(config: LaunchConfig, session: DebugSessionDto): Promise<ResolvedAdapter> {
+    const executable = contributedExecutable(config.type);
+    if (hasDescriptorFactory(config.type)) {
+        const created = await createAdapterDescriptor(session, executable);
+        if (created) return { endpoint: endpointOf(created.descriptor, created.inline, config), args: config, fromExtension: true };
+    }
+    if (executable) return { endpoint: endpointOf(executable, undefined, config), args: config, fromExtension: true };
+    return builtinAdapter(config);
 }

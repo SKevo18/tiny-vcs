@@ -5,12 +5,13 @@ import { applyContributions, setCursorInfo } from './contributions';
 import { getDocument } from './documents';
 import { type EditorInput, notifyActiveEditorChanged, pinEditor, registerCodeEditor, revealTick, setActiveGroup, takePendingFocus, takePendingSelection, trackCursor } from './editors';
 import { editorOptions } from './options';
+import { virtualModel } from './virtualDocuments';
 
-type FileInput = Extract<EditorInput, { kind: 'file' }>;
+type TextInput = Extract<EditorInput, { kind: 'file' | 'virtual' }>;
 
 interface Props {
     groupId: number;
-    input: FileInput | undefined;
+    input: TextInput | undefined;
     visible: boolean;
 }
 
@@ -35,7 +36,7 @@ function publishCursor(editor: monaco.editor.ICodeEditor, path: string | undefin
 
 /** Wires focus, cursor and settings tracking. Returns a cleanup function. */
 function wire(editor: monaco.editor.IStandaloneCodeEditor, props: Props): () => void {
-    const path = () => props.input?.path;
+    const path = () => (props.input?.kind === 'file' ? props.input.path : undefined);
     const disposeContributions = applyContributions(editor);
     editor.onDidFocusEditorText(() => {
         setActiveGroup(props.groupId);
@@ -48,7 +49,7 @@ function wire(editor: monaco.editor.IStandaloneCodeEditor, props: Props): () => 
         if (current && position) trackCursor(current, position.lineNumber);
     });
     editor.onDidChangeModelContent(() => {
-        if (props.input) pinEditor(props.groupId, props.input.id);
+        if (props.input?.kind === 'file') pinEditor(props.groupId, props.input.id);
     });
     editor.onDidChangeModelOptions(() => publishCursor(editor, path()));
     editor.onDidChangeModelLanguage(() => {
@@ -63,16 +64,26 @@ function wire(editor: monaco.editor.IStandaloneCodeEditor, props: Props): () => 
     };
 }
 
-function show(editor: monaco.editor.IStandaloneCodeEditor, input: FileInput, viewStates: Map<string, monaco.editor.ICodeEditorViewState | null>) {
+/** The model a text tab shows. Virtual documents are always read-only. */
+function inputModel(input: TextInput): { model: monaco.editor.ITextModel; languageId: string; readOnly: boolean } | undefined {
+    if (input.kind === 'virtual') {
+        const model = virtualModel(input.uri);
+        return model ? { model, languageId: model.getLanguageId(), readOnly: true } : undefined;
+    }
     const doc = getDocument(input.path);
-    if (!doc) {
+    return doc ? { model: doc.model, languageId: doc.languageId(), readOnly: doc.readonly } : undefined;
+}
+
+function show(editor: monaco.editor.IStandaloneCodeEditor, input: TextInput, viewStates: Map<string, monaco.editor.ICodeEditorViewState | null>) {
+    const shown = inputModel(input);
+    if (!shown) {
         editor.setModel(null);
         return;
     }
-    if (editor.getModel() !== doc.model) {
-        editor.setModel(doc.model);
-        editor.updateOptions({ ...editorOptions(doc.languageId()), readOnly: doc.readonly });
-        const state = viewStates.get(input.path);
+    if (editor.getModel() !== shown.model) {
+        editor.setModel(shown.model);
+        editor.updateOptions({ ...editorOptions(shown.languageId), readOnly: shown.readOnly });
+        const state = viewStates.get(input.id);
         if (state) editor.restoreViewState(state);
     }
     const selection = takePendingSelection(input.id);
@@ -106,10 +117,10 @@ export function CodeEditor(props: Props) {
         on([() => props.input, revealTick], ([input], previous) => {
             if (!editor) return;
             const previousInput = previous?.[0];
-            if (previousInput && previousInput !== input) viewStates.set(previousInput.path, editor.saveViewState());
+            if (previousInput && previousInput !== input) viewStates.set(previousInput.id, editor.saveViewState());
             if (input) show(editor, input, viewStates);
             else editor.setModel(null);
-            publishCursor(editor, input?.path);
+            publishCursor(editor, input?.kind === 'file' ? input.path : undefined);
             notifyActiveEditorChanged();
         }),
     );

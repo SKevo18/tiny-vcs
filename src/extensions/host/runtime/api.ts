@@ -3,11 +3,15 @@ import * as commands from './commands';
 import { fromRange } from './convert';
 import { documents } from './documents';
 import { editors, TextEditorEdit, type TextEditor, type TextEditorDecorationType } from './editors';
+import { createDebugApi } from './debug';
+import { debugTypes } from './debug-types';
 import { createEnv, translate } from './env';
 import { CancellationError, CancellationTokenSource, Disposable, EventEmitter } from './events';
+import { type FileDecorationProvider, registerFileDecorationProvider } from './file-decorations';
 import { initData, NotSupportedError, reportIgnored, rpc } from './host';
 import * as languageTypes from './language-types';
 import * as languages from './languages';
+import { moreLanguageRegistrations } from './languages-api';
 import * as quickinput from './quickinput';
 import { createTreeView, registerTreeDataProvider, type TreeDataProvider, type TreeViewOptions } from './tree';
 import * as types from './types';
@@ -15,22 +19,53 @@ import * as ui from './ui';
 import * as uiTypes from './ui-types';
 import { Uri } from './uri';
 import * as workspace from './workspace';
+import { createTabGroups } from './window-more';
+import { createWebviewPanel, registerCustomEditorProvider, registerWebviewPanelSerializer } from './webview-panels';
+import { registerWebviewViewProvider } from './webview-views';
+import { chatTypes, createChatNamespace, createLmNamespace } from './chat';
+import { commentTypes, createCommentsNamespace } from './comments';
+import { createNotebooksNamespace, notebookTypes } from './notebooks';
+import { createTasksNamespace, taskTypes } from './tasks';
+import * as terminals from './terminals';
+import { testTypes } from './test-types';
+import { createTestsNamespace } from './tests';
+import { createAuthenticationApi } from './authentication';
+import { isStandIn, STAND_INS, standInExtension } from './builtin-extensions';
+import { createScmApi } from './scm';
+import { registerTextDocumentContentProvider } from './content-providers';
+import { mergeLive } from './live-object';
 
-/** Wraps a namespace so reading a member Tiny VSC lacks throws a clear error instead of returning undefined. */
-export function guard<T extends object>(name: string, target: T): T {
+type DropFirst<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
+
+const EVENT_NAME = /^on(Did|Will)[A-Z]/;
+const REGISTER_NAME = /^register[A-Z]/;
+
+/**
+ * Wraps a namespace so reading a member Tiny VSC lacks gives a clear error instead of undefined. Unknown
+ * `onDid` and `onWill` events never fire and unknown `register` calls are accepted and ignored, so an extension
+ * still activates. Other members, classes included, throw `NotSupportedError`.
+ */
+export function guard<T extends object>(name: string, target: T, extensionId?: string): T {
+    const never = new EventEmitter<never>().event;
     return new Proxy(target, {
         get(object, property, receiver) {
             if (typeof property === 'symbol' || property in object) return Reflect.get(object, property, receiver);
             if (property === 'then' || property === 'toJSON' || property === '__esModule' || property === 'default') return undefined;
-            throw new NotSupportedError(name ? `${name}.${property}` : property);
+            const api = name ? `${name}.${property}` : property;
+            if (EVENT_NAME.test(property)) {
+                if (extensionId) reportIgnored(extensionId, api);
+                return never;
+            }
+            if (REGISTER_NAME.test(property)) return ignored(extensionId, api);
+            throw new NotSupportedError(api);
         },
     });
 }
 
 /** Accepts a registration Tiny VSC cannot honor yet, so activation goes on, and records it for the Extensions view. */
-function ignored(extensionId: string, api: string) {
+function ignored(extensionId: string | undefined, api: string) {
     return () => {
-        reportIgnored(extensionId, api);
+        if (extensionId) reportIgnored(extensionId, api);
         return new Disposable(() => undefined);
     };
 }
@@ -88,37 +123,23 @@ function editorWindowApi() {
 }
 
 function terminalApi() {
-    const opened = new EventEmitter<unknown>();
+    terminals.startTerminals();
+    const events = terminals.terminalEvents;
     return {
-        terminals: [] as unknown[],
-        activeTerminal: undefined,
-        onDidOpenTerminal: opened.event,
-        onDidCloseTerminal: new EventEmitter<unknown>().event,
-        onDidChangeActiveTerminal: new EventEmitter<unknown>().event,
-        onDidChangeTerminalState: new EventEmitter<unknown>().event,
-        onDidChangeTerminalShellIntegration: new EventEmitter<unknown>().event,
-        onDidStartTerminalShellExecution: new EventEmitter<unknown>().event,
-        onDidEndTerminalShellExecution: new EventEmitter<unknown>().event,
-        createTerminal: (nameOrOptions?: string | { name?: string; cwd?: string | Uri; shellPath?: string; shellArgs?: string[] | string; env?: Record<string, string | null> }) => {
-            const options = typeof nameOrOptions === 'string' ? { name: nameOrOptions } : (nameOrOptions ?? {});
-            if ('pty' in options) throw new NotSupportedError('window.createTerminal (extension pseudoterminal)');
-            const cwd = typeof options.cwd === 'string' ? options.cwd : options.cwd?.fsPath;
-            const id = rpc().request<number>('$createTerminal', { name: options.name, cwd });
-            const terminal = {
-                name: options.name ?? 'Terminal',
-                creationOptions: options,
-                processId: Promise.resolve(undefined),
-                exitStatus: undefined,
-                state: { isInteractedWith: false },
-                shellIntegration: undefined,
-                sendText: (text: string, addNewLine = true) => void id.then((tid) => rpc().notify('$terminalSendText', tid, addNewLine ? `${text}\r` : text)),
-                show: (preserveFocus?: boolean) => void id.then((tid) => rpc().notify('$terminalShow', tid, preserveFocus === true)),
-                hide: () => undefined,
-                dispose: () => void id.then((tid) => rpc().notify('$terminalDispose', tid)),
-            };
-            opened.fire(terminal);
-            return terminal;
+        get terminals() {
+            return terminals.terminals();
         },
+        get activeTerminal() {
+            return terminals.activeTerminal();
+        },
+        onDidOpenTerminal: events.opened.event,
+        onDidCloseTerminal: events.closed.event,
+        onDidChangeActiveTerminal: events.activeChanged.event,
+        onDidChangeTerminalState: events.stateChanged.event,
+        onDidChangeTerminalShellIntegration: events.shellIntegrationChanged.event,
+        onDidStartTerminalShellExecution: events.executionStarted.event,
+        onDidEndTerminalShellExecution: events.executionEnded.event,
+        createTerminal: terminals.createTerminal,
     };
 }
 
@@ -131,12 +152,10 @@ async function showDialog(kind: 'open' | 'save', options: Record<string, unknown
 
 function windowApi(extension: ExtensionInfo) {
     const never = new EventEmitter<never>().event;
-    return guard('window', {
-        ...editorWindowApi(),
-        ...terminalApi(),
-        showInformationMessage: (message: string, ...rest: unknown[]) => quickinput.showMessage('info', message, rest),
-        showWarningMessage: (message: string, ...rest: unknown[]) => quickinput.showMessage('warning', message, rest),
-        showErrorMessage: (message: string, ...rest: unknown[]) => quickinput.showMessage('error', message, rest),
+    return guard('window', mergeLive(editorWindowApi(), terminalApi(), {
+        showInformationMessage: (message: string, ...rest: unknown[]) => quickinput.showMessage(extension.id, 'info', message, rest),
+        showWarningMessage: (message: string, ...rest: unknown[]) => quickinput.showMessage(extension.id, 'warning', message, rest),
+        showErrorMessage: (message: string, ...rest: unknown[]) => quickinput.showMessage(extension.id, 'error', message, rest),
         showQuickPick: quickinput.showQuickPick,
         showInputBox: quickinput.showInputBox,
         createQuickPick: () => new quickinput.QuickPick(),
@@ -152,19 +171,30 @@ function windowApi(extension: ExtensionInfo) {
         createStatusBarItem: (idOrAlignment?: string | number, alignmentOrPriority?: number, priority?: number) =>
             typeof idOrAlignment === 'string' ? new ui.StatusBarItem(extension.id, idOrAlignment, alignmentOrPriority, priority) : new ui.StatusBarItem(extension.id, undefined, idOrAlignment, alignmentOrPriority),
         setStatusBarMessage: ui.setStatusBarMessage,
-        withProgress: ui.withProgress,
+        withProgress: ui.withProgress(extension.id),
         withScmProgress: <R>(task: (progress: { report(): void }) => Promise<R>) => task({ report: () => undefined }),
         createTreeView: <T>(viewId: string, options: TreeViewOptions<T>) => createTreeView(extension.path, viewId, options),
         registerTreeDataProvider: <T>(viewId: string, provider: TreeDataProvider<T>) => registerTreeDataProvider(extension.path, viewId, provider),
-        registerUriHandler: () => new Disposable(() => undefined),
+        registerFileDecorationProvider: (provider: FileDecorationProvider) => registerFileDecorationProvider(provider),
+        tabGroups: createTabGroups(extension.id),
+        createWebviewPanel: (...args: DropFirst<Parameters<typeof createWebviewPanel>>) => createWebviewPanel(extension, ...args),
+        registerWebviewViewProvider: (...args: DropFirst<Parameters<typeof registerWebviewViewProvider>>) => registerWebviewViewProvider(extension, ...args),
+        registerWebviewPanelSerializer: (...args: DropFirst<Parameters<typeof registerWebviewPanelSerializer>>) => registerWebviewPanelSerializer(extension, ...args),
+        registerCustomEditorProvider: (...args: DropFirst<Parameters<typeof registerCustomEditorProvider>>) => registerCustomEditorProvider(extension, ...args),
+        activeNotebookEditor: undefined,
+        visibleNotebookEditors: [],
+        onDidChangeActiveNotebookEditor: never,
+        onDidChangeVisibleNotebookEditors: never,
+        onDidChangeNotebookEditorSelection: never,
+        onDidChangeNotebookEditorVisibleRanges: never,
         state: { focused: true, active: true },
         onDidChangeWindowState: never,
         get activeColorTheme() {
             return { kind: initData().colorThemeKind };
         },
         onDidChangeActiveColorTheme: never,
-        ...ignoredAll(extension.id, 'window', ['registerWebviewViewProvider', 'registerWebviewPanelSerializer', 'registerCustomEditorProvider', 'registerFileDecorationProvider', 'registerTerminalLinkProvider', 'registerTerminalProfileProvider']),
-    });
+        ...ignoredAll(extension.id, 'window', ['registerUriHandler', 'registerTerminalLinkProvider', 'registerTerminalProfileProvider']),
+    }), extension.id);
 }
 
 const PROVIDERS: Record<string, string> = {
@@ -221,8 +251,9 @@ function languagesApi(extension: ExtensionInfo) {
             item.show();
             return Object.assign(item, { selector: _selector, severity: languageTypes.LanguageStatusSeverity.Information, detail: '', busy: false });
         },
-        ...ignoredAll(extension.id, 'languages', ['registerDocumentSemanticTokensProvider', 'registerDocumentRangeSemanticTokensProvider', 'registerInlineCompletionItemProvider', 'registerCallHierarchyProvider', 'registerTypeHierarchyProvider', 'registerLinkedEditingRangeProvider', 'registerEvaluatableExpressionProvider', 'registerInlineValuesProvider', 'registerWorkspaceSymbolProvider', 'registerDocumentDropEditProvider', 'registerDocumentPasteEditProvider']),
-    });
+        ...moreLanguageRegistrations(extension.id),
+        ...ignoredAll(extension.id, 'languages', ['registerDocumentDropEditProvider', 'registerDocumentPasteEditProvider']),
+    }, extension.id);
 }
 
 function workspaceApi(extension: ExtensionInfo) {
@@ -269,8 +300,16 @@ function workspaceApi(extension: ExtensionInfo) {
         onDidOpenNotebookDocument: never,
         onDidCloseNotebookDocument: never,
         onDidChangeNotebookDocument: never,
-        ...ignoredAll(extension.id, 'workspace', ['registerTextDocumentContentProvider', 'registerFileSystemProvider', 'registerTaskProvider', 'registerNotebookSerializer']),
-    });
+        save: async (uri: Uri) => ((await rpc().request<boolean>('$saveDocument', uri.toString())) ? uri : undefined),
+        updateWorkspaceFolders: () => {
+            reportIgnored(extension.id, 'workspace.updateWorkspaceFolders');
+            return false;
+        },
+        decode: async (content: Uint8Array) => new TextDecoder().decode(content),
+        encode: async (text: string) => workspace.toExtensionBytes(new TextEncoder().encode(text)),
+        registerTextDocumentContentProvider,
+        ...ignoredAll(extension.id, 'workspace', ['registerFileSystemProvider', 'registerTaskProvider', 'registerNotebookSerializer']),
+    }, extension.id);
 }
 
 export interface ExtensionHandle {
@@ -302,21 +341,21 @@ function extensionObject(registry: ExtensionRegistry, handle: ExtensionHandle) {
     };
 }
 
-function extensionsApi(registry: ExtensionRegistry) {
+function extensionsApi(registry: ExtensionRegistry, extensionId: string) {
+    const installed = () => registry.all().map((h) => extensionObject(registry, h));
+    const standIns = () => Object.keys(STAND_INS).filter((id) => !registry.all().some((h) => h.id === id)).map((id) => standInExtension(id, extensionId));
     return guard('extensions', {
         getExtension: (id: string) => {
-            const handle = registry.all().find((h) => h.id === id.toLowerCase());
-            return handle ? extensionObject(registry, handle) : undefined;
+            const key = id.toLowerCase();
+            const handle = registry.all().find((h) => h.id === key);
+            if (handle) return extensionObject(registry, handle);
+            return isStandIn(key) ? standInExtension(key, extensionId) : undefined;
         },
         get all() {
-            return registry.all().map((h) => extensionObject(registry, h));
+            return [...installed(), ...standIns()];
         },
         onDidChange: new EventEmitter<void>().event,
     });
-}
-
-function notSupportedNamespace(name: string, extensionId: string, ignoredNames: string[] = []) {
-    return guard(name, ignoredAll(extensionId, name, ignoredNames));
 }
 
 /** Builds the `vscode` module one extension sees. */
@@ -328,18 +367,18 @@ export function createApi(extension: ExtensionInfo, registry: ExtensionRegistry)
         window: windowApi(extension),
         workspace: workspaceApi(extension),
         languages: languagesApi(extension),
-        env: guard('env', createEnv()),
-        extensions: extensionsApi(registry),
+        env: guard('env', createEnv(extension.id), extension.id),
+        extensions: extensionsApi(registry, extension.id),
         l10n: guard('l10n', { t: translate, bundle: undefined, uri: undefined }),
-        debug: notSupportedNamespace('debug', extension.id, ['registerDebugConfigurationProvider', 'registerDebugAdapterDescriptorFactory', 'registerDebugAdapterTrackerFactory']),
-        tasks: notSupportedNamespace('tasks', extension.id, ['registerTaskProvider']),
-        scm: notSupportedNamespace('scm', extension.id),
-        comments: notSupportedNamespace('comments', extension.id),
-        authentication: notSupportedNamespace('authentication', extension.id),
-        notebooks: notSupportedNamespace('notebooks', extension.id),
-        tests: notSupportedNamespace('tests', extension.id),
-        chat: notSupportedNamespace('chat', extension.id),
-        lm: notSupportedNamespace('lm', extension.id),
+        debug: guard('debug', createDebugApi(extension)),
+        tasks: guard('tasks', createTasksNamespace(), extension.id),
+        scm: guard('scm', createScmApi(extension.id), extension.id),
+        comments: guard('comments', createCommentsNamespace(extension.id), extension.id),
+        authentication: guard('authentication', createAuthenticationApi(extension.id, extension.manifest.displayName), extension.id),
+        notebooks: guard('notebooks', createNotebooksNamespace(extension.id), extension.id),
+        tests: guard('tests', createTestsNamespace(extension.id), extension.id),
+        chat: guard('chat', createChatNamespace(extension.id), extension.id),
+        lm: guard('lm', createLmNamespace(extension.id), extension.id),
         Uri,
         Disposable,
         EventEmitter,
@@ -348,6 +387,12 @@ export function createApi(extension: ExtensionInfo, registry: ExtensionRegistry)
         ...publicTypes,
         ...languageTypes,
         ...uiTypes,
+        ...debugTypes,
+        ...taskTypes,
+        ...testTypes,
+        ...notebookTypes,
+        ...commentTypes,
+        ...chatTypes,
     };
     return guard('', api);
 }

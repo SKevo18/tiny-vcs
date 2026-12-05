@@ -16,12 +16,12 @@ export interface QuickPickItem {
 
 type MessageItem = string | { title: string; isCloseAffordance?: boolean };
 
-export async function showMessage(severity: 'info' | 'warning' | 'error', message: string, rest: unknown[]): Promise<MessageItem | undefined> {
+export async function showMessage(extensionId: string, severity: 'info' | 'warning' | 'error', message: string, rest: unknown[]): Promise<MessageItem | undefined> {
     const first = rest[0];
     const options = first && typeof first === 'object' && !('title' in first) ? (first as { modal?: boolean; detail?: string }) : {};
     const items = (first === options ? rest.slice(1) : rest).filter((item): item is MessageItem => typeof item === 'string' || (typeof item === 'object' && item !== null && 'title' in item));
     const titles = items.map((item) => (typeof item === 'string' ? item : item.title));
-    const index = await rpc().request<number | null>('$showMessage', severity, message, { modal: options.modal === true, detail: options.detail }, titles);
+    const index = await rpc().request<number | null>('$showMessage', severity, message, { modal: options.modal === true, detail: options.detail, extensionId }, titles);
     if (index === null || index === undefined) return options.modal ? items.find((i) => typeof i === 'object' && i.isCloseAffordance) : undefined;
     return items[index];
 }

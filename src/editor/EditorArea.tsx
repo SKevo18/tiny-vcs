@@ -10,6 +10,7 @@ import { type EditorGroup, type EditorInput, editorState, inputPath, moveEditor,
 import { ImageViewer } from './ImageViewer';
 import { pageComponent } from './pages';
 import { TAB_MIME, TabBar } from './Tabs';
+import { webviewEditorComponent } from './webviewEditors';
 import { Breadcrumbs } from './Breadcrumbs';
 
 export const FILES_MIME = 'application/x-tiny-vsc-files';
@@ -44,6 +45,10 @@ function NonTextInput(props: { input: EditorInput; group: EditorGroup; visible: 
     const input = props.input;
     if (input.kind === 'diff') return <DiffEditorView input={input} visible={props.visible} />;
     if (input.kind === 'image') return <ImageViewer path={input.path} visible={props.visible} />;
+    if (input.kind === 'webview') {
+        const component = webviewEditorComponent();
+        return <div class="page-host" style={{ display: props.visible ? 'flex' : 'none' }}>{component ? <Dynamic component={component} input={input} groupId={props.group.id} /> : null}</div>;
+    }
     if (input.kind !== 'page') return null;
     const component = pageComponent(input.page);
     return (
@@ -70,9 +75,9 @@ function EditorGroupView(props: { group: EditorGroup }) {
     const active = () => props.group.inputs.find((i) => i.id === props.group.activeId);
     const fileInput = () => {
         const input = active();
-        return input?.kind === 'file' ? input : undefined;
+        return input?.kind === 'file' || input?.kind === 'virtual' ? input : undefined;
     };
-    const others = () => props.group.inputs.filter((i) => i.kind !== 'file');
+    const others = () => props.group.inputs.filter((i) => i.kind !== 'file' && i.kind !== 'virtual');
     const [dropping, setDropping] = createSignal(false);
     const breadcrumbPath = () => {
         const input = active();

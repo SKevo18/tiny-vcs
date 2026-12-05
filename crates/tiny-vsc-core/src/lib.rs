@@ -30,6 +30,7 @@ pub mod rpc;
 pub mod search;
 pub mod store;
 pub mod watch;
+pub mod webview;
 
 pub use paths::AppPaths;
 pub use rpc::{RpcError, RpcResult};
@@ -58,6 +59,7 @@ pub(crate) struct Inner {
     pub(crate) debuggers: framed::Channels,
     pub(crate) ext_hosts: framed::Channels,
     pub(crate) github: github::GitHub,
+    pub(crate) webviews: webview::Webviews,
 }
 
 /// Static facts about the running app, returned by `app.info`.
@@ -97,6 +99,7 @@ impl Core {
                 debuggers: framed::Channels::new("debug adapter"),
                 ext_hosts: framed::Channels::new("extension host"),
                 github: github::GitHub::default(),
+                webviews: webview::Webviews::default(),
                 store,
                 paths,
             }),
@@ -140,6 +143,7 @@ impl Core {
             "history" => history::dispatch(self, name, params).await,
             "extensions" => extensions::dispatch(self, name, params).await,
             "exthost" => exthost::dispatch(self, name, params).await,
+            "webview" => webview::dispatch(self, name, params).await,
             _ => Err(RpcError::unknown_method(method)),
         }
     }

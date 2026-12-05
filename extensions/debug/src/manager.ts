@@ -6,11 +6,17 @@ import { setContext } from '@/lib/context';
 import { isWindows } from '@/lib/platform';
 import { showPanelView } from '@/workbench/layout';
 import { notify } from '@/workbench/notifications';
+import { createAdapterTrackers, notifyDebugHosts } from '@/extensions/host/main/debug';
+import type { DebugSessionDto, StackItemDto } from '@/extensions/host/runtime/debug-dto';
+import { fileUri } from '@/lib/paths';
+import { workspaceRoot } from '@/workspace';
 import { AdapterUnavailableError, resolveAdapter } from './adapters';
-import { clearBreakpointStatus } from './breakpoints';
+import { clearBreakpointStatus, forgetSessionDataBreakpoints } from './breakpoints';
 import { type LaunchConfig, resolveConfiguration, UnsupportedVariableError } from './config';
 import type { EvaluateResponse, RunInTerminalArguments, StackFrame, Variable } from './protocol';
+import { completeConfig, prepareConfiguration } from './resolve';
 import { DebugSession, type SessionHost, type ThreadInfo } from './session';
+import type { AdapterEndpoint } from './transport';
 
 export interface Focus {
     session: DebugSession;
@@ -19,7 +25,7 @@ export interface Focus {
 }
 
 const [sessions, setSessions] = createSignal<DebugSession[]>([]);
-const [focus, setFocus] = createSignal<Focus | undefined>();
+const [focus, setFocusSignal] = createSignal<Focus | undefined>();
 /** Bumps whenever session data changes, so views refetch variables and watches. */
 const [version, setVersion] = createSignal(0);
 export { focus, sessions, version as debugVersion };
@@ -46,6 +52,24 @@ export function focusedFrame(): StackFrame | undefined {
 /** The top frame of the focused thread, which is where execution stopped. */
 export function topFrame(): StackFrame | undefined {
     return focusedThread()?.frames[0];
+}
+
+/** The session as extensions see it in `vscode.debug`. */
+export function sessionDto(session: DebugSession): DebugSessionDto {
+    const root = workspaceRoot();
+    return { id: String(session.id), type: session.type, name: session.name, folderUri: root ? fileUri(root) : undefined, configuration: session.args, parentId: session.parent ? String(session.parent.id) : undefined };
+}
+
+export function stackItemDto(current: Focus | undefined): StackItemDto | undefined {
+    return current?.threadId === undefined ? undefined : { sessionId: String(current.session.id), threadId: current.threadId, frameId: current.frameId };
+}
+
+/** Moves the focus and tells extensions about a new active session or stack item. */
+function setFocus(next: Focus | undefined) {
+    const previous = focus();
+    setFocusSignal(next);
+    if (previous?.session !== next?.session) notifyDebugHosts('$debugActiveSession', next ? sessionDto(next.session) : null);
+    if (previous?.session !== next?.session || previous?.threadId !== next?.threadId || previous?.frameId !== next?.frameId) notifyDebugHosts('$debugStackItem', stackItemDto(next) ?? null);
 }
 
 function updateContext() {
@@ -118,6 +142,8 @@ const host: SessionHost = {
     },
     onChanged: changed,
     onEnded(session) {
+        notifyDebugHosts('$debugSessionTerminated', sessionDto(session));
+        forgetSessionDataBreakpoints(session.id);
         batch(() => {
             const rest = sessions().filter((s) => s !== session);
             setSessions(rest);
@@ -132,49 +158,73 @@ const host: SessionHost = {
         return {};
     },
     async startChild(parent, { configuration, request }) {
-        const endpoint = parent.endpoint.kind === 'tcp' ? { kind: 'tcp' as const, host: parent.endpoint.host, port: parent.endpoint.port } : parent.endpoint;
         const name = typeof configuration.name === 'string' ? configuration.name : parent.name;
         const args: LaunchConfig = { ...configuration, type: parent.type, request, name };
-        const child = new DebugSession(name, parent.launchConfig, args, endpoint, parent.noDebug, host, parent);
-        await launch(child);
+        const child = new DebugSession(name, parent.launchConfig, args, parent.noDebug, host, parent);
+        // An extension's descriptor factory decides for child sessions too, like VS Code asks it for every session.
+        if (parent.fromExtension) {
+            await attachAndLaunch(child);
+            return;
+        }
+        const endpoint = parent.endpoint?.kind === 'tcp' ? { kind: 'tcp' as const, host: parent.endpoint.host, port: parent.endpoint.port } : parent.endpoint;
+        if (endpoint) await launch(child, endpoint);
+    },
+    onCustomEvent(session, event) {
+        notifyDebugHosts('$debugCustomEvent', sessionDto(session), event.event, event.body);
     },
 };
 
-async function launch(session: DebugSession): Promise<void> {
+async function launch(session: DebugSession, endpoint: AdapterEndpoint): Promise<boolean> {
+    notifyDebugHosts('$debugSessionStarted', sessionDto(session));
     batch(() => {
         setSessions((list) => [...list, session]);
         if (!focus() || !session.parent) setFocus({ session });
         changed();
     });
     try {
-        await session.start();
+        await session.start(endpoint);
+        return true;
     } catch (err) {
         if (!session.parent) notify.error(err instanceof Error ? err.message : String(err), { source: session.name });
         await session.stop();
+        return false;
     }
 }
 
-/** Starts a debug session for a configuration as written in launch.json. */
-export async function startDebugging(config: LaunchConfig, noDebug = false): Promise<void> {
-    await saveAllDocuments();
-    let args: LaunchConfig;
-    try {
-        args = await resolveConfiguration(config);
-    } catch (err) {
-        if (err instanceof Error && err.message === 'cancelled') return;
-        if (err instanceof UnsupportedVariableError) notify.warn(err.message);
-        else notify.error(err);
-        return;
-    }
-    if (typeof config.preLaunchTask === 'string') notify.warn(`Tiny VSC does not run preLaunchTask "${config.preLaunchTask}". Run the task first.`);
-    const adapter = await resolveAdapter(args).catch((err: unknown) => {
-        if (err instanceof AdapterUnavailableError) notify.error(err.message, { detail: err.detail, source: config.name });
-        else notify.error(err);
+/** Finds the adapter of a session, lets extensions attach their trackers and launches it. */
+async function attachAndLaunch(session: DebugSession): Promise<boolean> {
+    const adapter = await resolveAdapter(session.args, sessionDto(session)).catch((err: unknown) => {
+        if (err instanceof AdapterUnavailableError) notify.error(err.message, { detail: err.detail, source: session.name });
+        else notify.error(err, { source: session.name });
         return undefined;
     });
-    if (!adapter) return;
-    showPanelView('debug-console');
-    await launch(new DebugSession(config.name, config, adapter.args, adapter.endpoint, noDebug, host));
+    if (!adapter) return false;
+    session.args = adapter.args;
+    session.fromExtension = adapter.fromExtension === true;
+    session.tracker = await createAdapterTrackers(sessionDto(session));
+    return launch(session, adapter.endpoint);
+}
+
+/** Starts a debug session for a configuration as written in launch.json or handed over by an extension. Resolves whether it started. */
+export async function startDebugging(config: LaunchConfig, noDebug = false, parent?: DebugSession): Promise<boolean> {
+    await saveAllDocuments();
+    let args: LaunchConfig | undefined;
+    try {
+        args = await prepareConfiguration(config);
+    } catch (err) {
+        if (err instanceof Error && err.message === 'cancelled') return false;
+        if (err instanceof UnsupportedVariableError) notify.warn(err.message);
+        else notify.error(err, { source: config.name });
+        return false;
+    }
+    if (!args) return false;
+    if (!args.type) {
+        notify.error(`The configuration "${config.name}" has no debug type.`);
+        return false;
+    }
+    if (typeof config.preLaunchTask === 'string') notify.warn(`Tiny VSC does not run preLaunchTask "${config.preLaunchTask}". Run the task first.`);
+    if (!parent) showPanelView('debug-console');
+    return attachAndLaunch(new DebugSession(args.name || config.name, config, completeConfig(args), noDebug, host, parent));
 }
 
 function rootOf(session: DebugSession): DebugSession {

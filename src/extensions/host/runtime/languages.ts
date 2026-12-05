@@ -2,8 +2,10 @@ import { globToRegExp } from '../../../lib/glob';
 import type { DiagnosticDto, PositionDto, RangeDto } from '../dto';
 import { fromDiagnostic, fromRange, toPosition, toRange } from './convert';
 import { documents, type TextDocument } from './documents';
-import { CancellationTokenSource, Disposable, EventEmitter } from './events';
+import { type CancellationToken, CancellationTokenSource, Disposable, EventEmitter } from './events';
 import { rpc } from './host';
+import { FEATURE_HANDLERS, forgetSemanticTokens, inlineCompletionEvent } from './languages-features';
+import { hierarchyChildren, prepareHierarchy, provideWorkspaceSymbols, releaseHierarchy, resolveWorkspaceSymbol } from './languages-hierarchy';
 import * as p from './providers';
 import { type Diagnostic, type Range, RelativePattern } from './types';
 import { Uri } from './uri';
@@ -68,11 +70,17 @@ export function scoreSelector(selector: DocumentSelector, document: { uri: Uri; 
 const providers = new Map<number, p.Provider>();
 let nextHandle = 1;
 
+/** Provider events that make the window ask again, by feature. */
+const CHANGE_EVENTS: Record<string, string> = { semanticTokens: 'onDidChangeSemanticTokens', codeLens: 'onDidChangeCodeLenses', inlayHints: 'onDidChangeInlayHints', foldingRange: 'onDidChangeFoldingRanges' };
+
 export function registerProvider(feature: string, selector: DocumentSelector, provider: object, metadata?: unknown): Disposable {
     const handle = nextHandle++;
     providers.set(handle, provider as p.Provider);
     rpc().notify('$registerProvider', handle, feature, selectorDto(selector), metadata ?? null);
+    const event = (provider as Record<string, unknown>)[CHANGE_EVENTS[feature] ?? ''];
+    const listener = typeof event === 'function' ? (event as (listener: () => void) => { dispose(): void }).call(provider, () => rpc().notify('$providerChanged', handle)) : undefined;
     return new Disposable(() => {
+        listener?.dispose();
         providers.delete(handle);
         rpc().notify('$unregisterProvider', handle);
     });
@@ -114,36 +122,57 @@ const FEATURES: Record<string, FeatureHandler> = {
     },
     colorPresentation: (pr, doc, [color, range], t) => p.provideColorPresentations(pr, doc, color as { red: number; green: number; blue: number; alpha: number }, range as RangeDto, t),
     selectionRange: (pr, doc, [positions], t) => p.provideSelectionRanges(pr, doc, positions as PositionDto[], t),
+    ...FEATURE_HANDLERS,
 };
 
 const running = new Map<number, CancellationTokenSource>();
 
-async function provide(handle: number, callId: number, feature: string, uri: string, args: Args): Promise<unknown> {
-    const provider = providers.get(handle);
-    const document = documents.get(uri);
-    const run = FEATURES[feature];
-    if (!provider || !document || !run) return null;
+/** Runs a provider call that the window can cancel by its call id. */
+async function cancellable<T>(callId: number, run: (token: CancellationToken) => Promise<T>): Promise<T> {
     const source = new CancellationTokenSource();
     running.set(callId, source);
     try {
-        return (await run(provider, document, args, source.token)) ?? null;
+        return await run(source.token);
     } finally {
         running.delete(callId);
         source.dispose();
     }
 }
 
+async function provide(handle: number, callId: number, feature: string, uri: string, args: Args): Promise<unknown> {
+    const provider = providers.get(handle);
+    const document = documents.get(uri);
+    const run = FEATURES[feature];
+    if (!provider || !document || !run) return null;
+    return (await cancellable(callId, (token) => run(provider, document, args, token))) ?? null;
+}
+
+const RESOLVERS: Record<string, (provider: p.Provider, cacheId: number, index: number, token: CancellationToken) => Promise<unknown>> = {
+    completion: p.resolveCompletion,
+    codeLens: p.resolveCodeLens,
+    workspaceSymbol: resolveWorkspaceSymbol,
+};
+
 async function resolve(handle: number, callId: number, feature: string, cacheId: number, index: number): Promise<unknown> {
     const provider = providers.get(handle);
-    if (!provider) return null;
-    const source = new CancellationTokenSource();
-    running.set(callId, source);
-    try {
-        const result = feature === 'completion' ? await p.resolveCompletion(provider, cacheId, index, source.token) : await p.resolveCodeLens(provider, cacheId, index, source.token);
-        return result ?? null;
-    } finally {
-        running.delete(callId);
-    }
+    const run = RESOLVERS[feature];
+    if (!provider || !run) return null;
+    return (await cancellable(callId, (token) => run(provider, cacheId, index, token))) ?? null;
+}
+
+/** Requests about no single document, like workspace symbols and the hierarchy tree below its first items. */
+function installWorkspaceHandlers(): void {
+    rpc().handle('$workspaceSymbols', async (handle: number, callId: number, query: string) => {
+        const provider = providers.get(handle);
+        return provider ? cancellable(callId, (token) => provideWorkspaceSymbols(provider, query, token)) : [];
+    });
+    rpc().handle('$prepareHierarchy', async (handle: number, callId: number, kind: string, uri: string, position: PositionDto) => {
+        const provider = providers.get(handle);
+        return provider ? cancellable(callId, (token) => prepareHierarchy(provider, kind, uri, position, token)) : [];
+    });
+    rpc().handle('$hierarchyChildren', (callId: number, session: number, item: number, direction: Parameters<typeof hierarchyChildren>[2]) => cancellable(callId, (token) => hierarchyChildren(session, item, direction, token)));
+    rpc().handle('$releaseHierarchy', releaseHierarchy);
+    rpc().handle('$inlineCompletionEvent', inlineCompletionEvent);
 }
 
 const diagnosticsChanged = new EventEmitter<{ uris: readonly Uri[] }>();
@@ -241,4 +270,6 @@ export function installLanguageHandlers(): void {
     rpc().handle('$provide', provide);
     rpc().handle('$resolve', resolve);
     rpc().handle('$cancel', (callId: number) => running.get(callId)?.cancel());
+    installWorkspaceHandlers();
+    documents.onDidClose.event((document) => forgetSemanticTokens(document.uri.toString()));
 }

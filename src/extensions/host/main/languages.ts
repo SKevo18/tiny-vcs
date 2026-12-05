@@ -4,6 +4,7 @@ import type { CodeActionDto, CompletionItemDto, DocumentSymbolDto } from '../run
 import type { HostConnection } from './connection';
 import { toMonacoRange, toRangeDto } from './documents';
 import { APPLY_EDIT_COMMAND, preloadEditTargets } from './edits';
+import { providerChanged } from './languages-events';
 import { ask, command, location, markdown, position, type Registrar, resolveCached, textEdit } from './provider-utils';
 
 type Filter = { language?: string; scheme?: string; pattern?: string | { base: string; pattern: string } };
@@ -95,7 +96,8 @@ function codeActionProvider(connection: HostConnection, handle: number): monaco.
 function codeLensProvider(connection: HostConnection, handle: number): monaco.languages.CodeLensProvider {
     type Lens = { index: number; range: RangeDto; command?: { id: string; title: string; cacheId?: number } };
     const cacheIds = new WeakMap<object, number>();
-    return {
+    const provider: monaco.languages.CodeLensProvider = {
+        onDidChange: (listener) => providerChanged(connection, handle)(() => listener(provider)),
         provideCodeLenses: async (model, token) => {
             const result = await ask<{ cacheId: number; lenses: Lens[] }>(connection, handle, 'codeLens', model, token);
             if (!result) return undefined;
@@ -110,6 +112,7 @@ function codeLensProvider(connection: HostConnection, handle: number): monaco.la
             return resolved ? { ...lens, command: command(connection, resolved.command) } : lens;
         },
     };
+    return provider;
 }
 
 async function workspaceEdit(dto: WorkspaceEditDto | null): Promise<monaco.languages.WorkspaceEdit | undefined> {

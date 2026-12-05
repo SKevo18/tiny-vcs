@@ -12,19 +12,25 @@ import { notify } from '../workbench/notifications';
 import { appInfo } from '../lib/platform';
 import { call } from '../lib/rpc';
 import { acquireDocument, BinaryFileError, createUntitledDocument, getDocument, isUntitled, releaseDocument, restoreUntitledDocument, saveWithPrompt } from './documents';
+import { acquireVirtualDocument, releaseVirtualDocument, virtualInput, virtualModel } from './virtualDocuments';
+import { closeWebviewInput, openWithDefaultEditor } from './webviewEditors';
 
 export type DiffSide =
     | { type: 'file'; path: string }
     | { type: 'git'; repo: string; rev: string; path: string }
     | { type: 'text'; content: string; language?: string; name: string }
     | { type: 'history'; path: string; id: string }
-    | { type: 'empty'; name?: string };
+    | { type: 'empty'; name?: string }
+    | { type: 'virtual'; uri: string; name: string };
 
 export type EditorInput =
     | { kind: 'file'; id: string; path: string }
     | { kind: 'image'; id: string; path: string }
+    /** A read-only document that is not a file, like a `git:` revision or an extension's content provider URI. `description` tells tabs of the same title apart. */
+    | { kind: 'virtual'; id: string; uri: string; name: string; title: string; description: string }
     | { kind: 'diff'; id: string; title: string; description?: string; original: DiffSide; modified: DiffSide; repo?: string; path?: string }
-    | { kind: 'page'; id: string; page: string; title: string; icon?: string; props?: Record<string, unknown> };
+    | { kind: 'page'; id: string; page: string; title: string; icon?: string; props?: Record<string, unknown> }
+    | { kind: 'webview'; id: string; webviewId: string; viewType: string; title: string; icon?: { light: string; dark: string }; resource?: string };
 
 export interface EditorGroup {
     id: number;
@@ -101,7 +107,8 @@ export function activeInput(): EditorInput | undefined {
 /** The Monaco editor of the active group, when it shows a text file. Reactive. */
 export function activeCodeEditor(): monaco.editor.ICodeEditor | undefined {
     activeEditorVersion();
-    return activeInput()?.kind === 'file' ? codeEditors.get(state.activeGroupId) : undefined;
+    const kind = activeInput()?.kind;
+    return kind === 'file' || kind === 'virtual' ? codeEditors.get(state.activeGroupId) : undefined;
 }
 
 export function registerCodeEditor(groupId: number, editor: monaco.editor.ICodeEditor | undefined): void {
@@ -136,8 +143,10 @@ function updateContext() {
     setContext('activeEditor', input?.kind);
     setContext('resourceFilename', path ? basename(path) : '');
     setContext('resourceExtname', path ? `.${extname(path)}` : '');
-    setContext('editorLangId', path ? (getDocument(path)?.languageId() ?? '') : '');
+    setContext('editorLangId', path ? (getDocument(path)?.languageId() ?? '') : input?.kind === 'virtual' ? (virtualModel(input.uri)?.getLanguageId() ?? '') : '');
     setContext('activeEditorIsDiff', input?.kind === 'diff');
+    setContext('activeWebviewPanelId', input?.kind === 'webview' ? input.viewType : '');
+    setContext('activeCustomEditorId', input?.kind === 'webview' && input.resource ? input.viewType : '');
     setContext('multipleEditorGroups', state.groups.length > 1);
 }
 
@@ -151,15 +160,7 @@ export async function openEditor(input: EditorInput, options: OpenOptions = {}):
     let groupId = options.groupId ?? state.activeGroupId;
     if (options.sideBySide) groupId = splitGroup(groupId, false);
     const alreadyOpen = state.groups.find((g) => g.id === groupId)?.inputs.some((i) => i.id === input.id) ?? false;
-    if (input.kind === 'file' && !alreadyOpen) {
-        try {
-            await acquireDocument(input.path);
-        } catch (err) {
-            if (err instanceof BinaryFileError) notify.info(err.message);
-            else notify.error(err);
-            return;
-        }
-    }
+    if (!alreadyOpen && !(await acquireInput(input))) return;
     if (options.selection) pendingSelections.set(input.id, options.selection);
     if (!options.preserveFocus) pendingFocus.add(input.id);
     const preview = (options.preview ?? false) && setting<boolean>('workbench.editor.enablePreview');
@@ -206,13 +207,57 @@ function insertInput(groupId: number, input: EditorInput, preview: boolean): Edi
     return replaced;
 }
 
-/** Releases the document reference a closed file tab held. */
-function disposeInput(input: EditorInput) {
-    if (input.kind === 'file') releaseDocument(input.path);
+/** Takes the document reference a text tab holds. Resolves false when the document cannot load, after telling the user. */
+async function acquireInput(input: EditorInput): Promise<boolean> {
+    try {
+        if (input.kind === 'file') await acquireDocument(input.path);
+        else if (input.kind === 'virtual') await acquireVirtualDocument(input.uri);
+        return true;
+    } catch (err) {
+        if (err instanceof BinaryFileError) notify.info(err.message);
+        else notify.error(err);
+        return false;
+    }
 }
 
-export function openFile(path: string, options: OpenOptions = {}): Promise<void> {
+/** Releases the document reference a closed text tab held. */
+function disposeInput(input: EditorInput) {
+    if (input.kind === 'file') releaseDocument(input.path);
+    else if (input.kind === 'virtual') releaseVirtualDocument(input.uri);
+    else if (input.kind === 'webview' && !state.groups.some((g) => g.inputs.some((i) => i.id === input.id))) closeWebviewInput(input);
+}
+
+/** Changes the title and icon of an open webview tab in place, so the tab keeps its webview. Icons are image URLs. */
+export function relabelWebviewInput(inputId: string, title: string, icon: { light: string; dark: string } | undefined): void {
+    for (const [index, group] of state.groups.entries()) {
+        if (!group.inputs.some((i) => i.id === inputId)) continue;
+        setState(
+            'groups',
+            index,
+            produce((draft) => {
+                for (const input of draft.inputs) {
+                    if (input.id !== inputId || input.kind !== 'webview') continue;
+                    input.title = title;
+                    input.icon = icon;
+                }
+            }),
+        );
+    }
+}
+
+export async function openFile(path: string, options: OpenOptions = {}): Promise<void> {
+    if (await openWithDefaultEditor(path, options)) return;
     return openEditor(fileInput(path), options);
+}
+
+/**
+ * Opens a URI the way VS Code does. Files and untitled documents open as text files, other schemes in a
+ * read-only tab that their content provider fills.
+ */
+export function openUri(uri: monaco.Uri, options: OpenOptions = {}): Promise<void> {
+    if (uri.scheme === 'file') return openFile(uri.fsPath, options);
+    if (uri.scheme === 'untitled') return openFile(`untitled:${uri.path}`, options);
+    return openEditor(virtualInput(uri), options);
 }
 
 export function newUntitledFile(languageId = 'plaintext', content = ''): Promise<void> {
@@ -274,7 +319,7 @@ export async function closeEditor(groupId: number, inputId: string, force = fals
         );
         if (state.groups[index].inputs.length === 0 && state.groups.length > 1) removeGroup(groupId);
     });
-    closedStack.push(input);
+    if (input.kind !== 'webview') closedStack.push(input);
     if (closedStack.length > 50) closedStack.shift();
     disposeInput(input);
     updateContext();
@@ -306,7 +351,8 @@ export function splitGroup(groupId = state.activeGroupId, copyActive = true): nu
     const source = state.groups[index];
     const input = source?.inputs.find((i) => i.id === source.activeId);
     setState('groups', (groups) => [...groups.slice(0, index + 1), { id, inputs: [], mru: [] }, ...groups.slice(index + 1)]);
-    if (copyActive && input) void openEditor(input, { groupId: id });
+    if (copyActive && input?.kind === 'webview') moveEditor(groupId, input.id, id, 0);
+    else if (copyActive && input) void openEditor(input, { groupId: id });
     else setState('activeGroupId', id);
     updateContext();
     return id;

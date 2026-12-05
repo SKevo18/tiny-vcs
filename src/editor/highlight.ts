@@ -1,6 +1,7 @@
 import { EncodedTokenMetadata, INITIAL, type StateStack } from '@shikijs/vscode-textmate';
 import * as monaco from 'monaco-editor';
 import { type BundledLanguage, type BundledTheme, bundledLanguages, createHighlighter, type Highlighter, type LanguageRegistration, type ThemeRegistration, type ThemeRegistrationResolved } from 'shiki';
+import { semanticTokenRule } from '../extensions/host/main/languages-convert';
 import type { Disposer } from '../lib/emitter';
 import { errorMessage } from '../lib/format';
 import { applyTheme, type ColorThemeData, loadColorTheme, type ThemeDefinition } from '../theme/theme';
@@ -64,14 +65,15 @@ function fontStyleBits(bits: number): string {
     return FONT_STYLES.filter((_, i) => bits & (1 << i)).join(' ');
 }
 
-/** Monaco styles semantic tokens by rules named `type.modifier`, so simple `semanticTokenColors` keys map onto rules. */
+/** Monaco styles semantic tokens by rules named after their type and modifiers, so simple `semanticTokenColors` keys map onto rules. */
 function semanticRules(semantic: ColorThemeData['semanticTokenColors']): monaco.editor.ITokenThemeRule[] {
     const rules: monaco.editor.ITokenThemeRule[] = [];
     for (const [selector, value] of Object.entries(semantic ?? {})) {
-        if (selector.includes('*') || selector.includes(':')) continue;
+        const token = semanticTokenRule(selector);
+        if (!token) continue;
         const style = typeof value === 'string' ? { foreground: value } : value;
         const fontStyle = style.fontStyle ?? [style.bold && 'bold', style.italic && 'italic', style.underline && 'underline', style.strikethrough && 'strikethrough'].filter(Boolean).join(' ');
-        rules.push({ token: selector, foreground: normalizeColor(style.foreground), fontStyle: normalizeFontStyle(fontStyle) });
+        rules.push({ token, foreground: normalizeColor(style.foreground), fontStyle: normalizeFontStyle(fontStyle) });
     }
     return rules;
 }

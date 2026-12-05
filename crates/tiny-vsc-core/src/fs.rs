@@ -84,9 +84,18 @@ struct WriteParams {
 }
 
 #[derive(Deserialize)]
+struct AppendParams {
+    path: PathBuf,
+    content: String,
+}
+
+#[derive(Deserialize)]
 struct MoveParams {
     from: PathBuf,
     to: PathBuf,
+    /// Replace an existing target, file or folder, instead of failing with `exists`.
+    #[serde(default)]
+    overwrite: bool,
 }
 
 #[derive(Deserialize)]
@@ -128,6 +137,10 @@ pub(crate) async fn dispatch(_core: &Core, name: &str, p: Value) -> RpcResult {
             let w: WriteParams = params(p)?;
             reply(blocking(move || write_file(&w.path, &w.content, w.encoding.as_deref(), w.bom)).await?)
         }
+        "appendFile" => {
+            let a: AppendParams = params(p)?;
+            reply(blocking(move || append_file(&a.path, &a.content)).await?)
+        }
         "createFile" => {
             let PathParams { path } = params(p)?;
             reply(blocking(move || create_file(&path)).await?)
@@ -138,11 +151,11 @@ pub(crate) async fn dispatch(_core: &Core, name: &str, p: Value) -> RpcResult {
         }
         "rename" => {
             let m: MoveParams = params(p)?;
-            reply(blocking(move || rename(&m.from, &m.to)).await?)
+            reply(blocking(move || rename(&m.from, &m.to, m.overwrite)).await?)
         }
         "copy" => {
             let m: MoveParams = params(p)?;
-            reply(blocking(move || copy(&m.from, &m.to)).await?)
+            reply(blocking(move || copy(&m.from, &m.to, m.overwrite)).await?)
         }
         "delete" => {
             let d: DeleteParams = params(p)?;
@@ -314,6 +327,16 @@ fn write_file(path: &Path, content: &str, encoding: Option<&str>, bom: bool) -> 
     Ok(stat(path))
 }
 
+/// Appends UTF-8 text to a file, creating it and its folders first, for logs written one line at a time.
+fn append_file(path: &Path, content: &str) -> Result<(), RpcError> {
+    use std::io::Write as _;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::OpenOptions::new().create(true).append(true).open(path)?.write_all(content.as_bytes())?;
+    Ok(())
+}
+
 fn read_binary(path: &Path) -> Result<String, RpcError> {
     let meta = std::fs::metadata(path)?;
     if meta.len() > MAX_BINARY_FILE {
@@ -330,15 +353,34 @@ fn create_file(path: &Path) -> Result<(), RpcError> {
     Ok(())
 }
 
-fn rename(from: &Path, to: &Path) -> Result<(), RpcError> {
+/// Removes an existing `to` so a move or copy with `overwrite` can take its place.
+fn clear_target(to: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(to) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(to),
+        Ok(_) => std::fs::remove_file(to),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+fn rename(from: &Path, to: &Path, overwrite: bool) -> Result<(), RpcError> {
     let case_only = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
+    if from == to {
+        return Ok(());
+    }
     if to.exists() && !case_only {
-        return Err(RpcError::new("exists", format!("{} already exists", to.display())));
+        if !overwrite {
+            return Err(RpcError::new("exists", format!("{} already exists", to.display())));
+        }
+        if from.starts_with(to) {
+            return Err(RpcError::failed("cannot replace a folder with its own content"));
+        }
+        clear_target(to)?;
     }
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    if case_only && from != to {
+    if case_only {
         // Case-insensitive file systems treat both names as the same entry, so hop through a temp name.
         let temp = from.with_file_name(format!(".tiny-vsc-rename-{}", std::process::id()));
         std::fs::rename(from, &temp)?;
@@ -349,12 +391,18 @@ fn rename(from: &Path, to: &Path) -> Result<(), RpcError> {
     Ok(())
 }
 
-fn copy(from: &Path, to: &Path) -> Result<(), RpcError> {
-    if to.exists() {
-        return Err(RpcError::new("exists", format!("{} already exists", to.display())));
-    }
+fn copy(from: &Path, to: &Path, overwrite: bool) -> Result<(), RpcError> {
     if to.starts_with(from) {
         return Err(RpcError::failed("cannot copy a folder into itself"));
+    }
+    if to.exists() {
+        if !overwrite {
+            return Err(RpcError::new("exists", format!("{} already exists", to.display())));
+        }
+        if from.starts_with(to) {
+            return Err(RpcError::failed("cannot replace a folder with its own content"));
+        }
+        clear_target(to)?;
     }
     copy_recursive(from, to)?;
     Ok(())
@@ -454,9 +502,33 @@ mod tests {
         let b = dir.path().join("b.txt");
         std::fs::write(&a, "a")?;
         std::fs::write(&b, "b")?;
-        assert!(rename(&a, &b).is_err());
-        rename(&a, &dir.path().join("A.txt"))?;
+        assert!(rename(&a, &b, false).is_err());
+        rename(&a, &dir.path().join("A.txt"), false)?;
         assert!(dir.path().join("A.txt").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn rename_and_copy_replace_an_existing_target_with_overwrite() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join("pythonrc.py");
+        let target = dir.path().join("storage").join("pythonrc.py");
+        std::fs::write(&source, "new")?;
+        std::fs::create_dir_all(target.parent().ok_or("no parent")?)?;
+        std::fs::write(&target, "old")?;
+        assert!(copy(&source, &target, false).is_err());
+        copy(&source, &target, true)?;
+        assert_eq!(std::fs::read_to_string(&target)?, "new");
+        let folder = dir.path().join("folder");
+        std::fs::create_dir_all(folder.join("stale"))?;
+        copy(&source, &folder, true)?;
+        assert_eq!(std::fs::read_to_string(&folder)?, "new");
+        let moved = dir.path().join("moved");
+        std::fs::create_dir_all(moved.join("nested"))?;
+        rename(&target, &moved, true)?;
+        assert_eq!(std::fs::read_to_string(&moved)?, "new");
+        assert!(!target.exists());
+        assert!(copy(&dir.path().join("storage"), dir.path(), true).is_err());
         Ok(())
     }
 

@@ -6,6 +6,7 @@ import { rpc } from './host';
 import { type MarkdownString, ThemeColor } from './types';
 import { LogLevel, ProgressLocation, StatusBarAlignment } from './ui-types';
 
+/** Methods are bound, because VS Code's channels are closures and extensions pass `channel.info` around detached. */
 export class OutputChannel {
     readonly name: string;
 
@@ -13,34 +14,34 @@ export class OutputChannel {
         this.name = name;
     }
 
-    append(value: string): void {
+    append = (value: string): void => {
         rpc().notify('$outputAppend', this.name, value);
-    }
+    };
 
-    appendLine(value: string): void {
+    appendLine = (value: string): void => {
         this.append(`${value}\n`);
-    }
+    };
 
-    replace(value: string): void {
+    replace = (value: string): void => {
         rpc().notify('$outputClear', this.name);
         this.append(value);
-    }
+    };
 
-    clear(): void {
+    clear = (): void => {
         rpc().notify('$outputClear', this.name);
-    }
+    };
 
-    show(): void {
+    show = (): void => {
         rpc().notify('$outputShow', this.name);
-    }
+    };
 
-    hide(): void {
+    hide = (): void => {
         // Tiny VSC's Output panel has no per-channel hide, the panel stays as the user left it.
-    }
+    };
 
-    dispose(): void {
+    dispose = (): void => {
         // Output channels keep their text in the window until it reloads, like closed VS Code channels.
-    }
+    };
 }
 
 const LEVEL_NAMES: Record<number, string> = { [LogLevel.Trace]: 'trace', [LogLevel.Debug]: 'debug', [LogLevel.Info]: 'info', [LogLevel.Warning]: 'warning', [LogLevel.Error]: 'error' };
@@ -57,25 +58,25 @@ export class LogOutputChannel extends OutputChannel {
         this.appendLine(`${stamp} [${LEVEL_NAMES[level]}] ${text}${extra ? ` ${extra}` : ''}`);
     }
 
-    trace(message: string, ...args: unknown[]): void {
+    trace = (message: string, ...args: unknown[]): void => {
         this.#log(LogLevel.Trace, message, args);
-    }
+    };
 
-    debug(message: string, ...args: unknown[]): void {
+    debug = (message: string, ...args: unknown[]): void => {
         this.#log(LogLevel.Debug, message, args);
-    }
+    };
 
-    info(message: string, ...args: unknown[]): void {
+    info = (message: string, ...args: unknown[]): void => {
         this.#log(LogLevel.Info, message, args);
-    }
+    };
 
-    warn(message: string, ...args: unknown[]): void {
+    warn = (message: string, ...args: unknown[]): void => {
         this.#log(LogLevel.Warning, message, args);
-    }
+    };
 
-    error(error: string | Error, ...args: unknown[]): void {
+    error = (error: string | Error, ...args: unknown[]): void => {
         this.#log(LogLevel.Error, error, args);
-    }
+    };
 }
 
 interface StatusState {
@@ -219,18 +220,23 @@ interface ProgressOptions {
     cancellable?: boolean;
 }
 
-export async function withProgress<R>(options: ProgressOptions, task: (progress: { report(value: { message?: string; increment?: number }): void }, token: CancellationTokenSource['token']) => Promise<R>): Promise<R> {
-    const handle = nextProgress++;
-    const source = new CancellationTokenSource();
-    const location = typeof options.location === 'number' ? options.location : ProgressLocation.Window;
-    rpc().notify('$progressStart', handle, { title: options.title, location, cancellable: options.cancellable === true });
-    progressTokens.set(handle, source);
-    try {
-        return await task({ report: (value) => rpc().notify('$progressReport', handle, value) }, source.token);
-    } finally {
-        progressTokens.delete(handle);
-        rpc().notify('$progressEnd', handle);
-    }
+type ProgressTask<R> = (progress: { report(value: { message?: string; increment?: number }): void }, token: CancellationTokenSource['token']) => Promise<R>;
+
+/** `window.withProgress` of one extension. Progress without a title shows the extension's name. */
+export function withProgress(extensionId: string) {
+    return async <R>(options: ProgressOptions, task: ProgressTask<R>): Promise<R> => {
+        const handle = nextProgress++;
+        const source = new CancellationTokenSource();
+        const location = typeof options.location === 'number' ? options.location : ProgressLocation.Window;
+        rpc().notify('$progressStart', handle, { title: options.title, location, cancellable: options.cancellable === true, extensionId });
+        progressTokens.set(handle, source);
+        try {
+            return await task({ report: (value) => rpc().notify('$progressReport', handle, value) }, source.token);
+        } finally {
+            progressTokens.delete(handle);
+            rpc().notify('$progressEnd', handle);
+        }
+    };
 }
 
 const progressTokens = new Map<number, CancellationTokenSource>();

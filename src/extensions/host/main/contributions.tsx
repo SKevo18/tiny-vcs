@@ -3,12 +3,12 @@ import { registerEditorContribution } from '../../../editor/contributions';
 import { getCommand, registerCommand } from '../../../lib/commands';
 import { type Disposer, DisposerBag } from '../../../lib/emitter';
 import { registerMenuItems, registerSubmenu, type MenuEntry } from '../../../lib/menus';
-import { showSidebarView, showPanelView } from '../../../workbench/layout';
+import { showPanelView, showSidebarView, showView } from '../../../workbench/layout';
 import { registerPanelView, registerSidebarView, registerView } from '../../../workbench/views';
-import { EmptyState, ViewSection } from '../../../workbench/ui';
 import { type ExtensionDescription, registerContributionPoint } from '../../registry';
 import { runContributedCommand } from './commands';
 import { ExtensionTreeView } from './tree-view';
+import { ExtensionWebviewView } from './webview-views';
 
 type Localized = string | { value: string; original?: string } | undefined;
 
@@ -127,6 +127,12 @@ function applyContainers(_extension: ExtensionDescription, value: unknown): Disp
         bag.add(registerSidebarView({ id, title: text(container.title), icon: codicon(container.icon) ?? 'extensions', order: 200 + index, command: id, hasViews: true }));
         if (!getCommand(id)) bag.add(registerCommand({ id, title: `Show ${text(container.title)}`, category: 'View', run: () => showSidebarView(id) }));
     }
+    for (const [index, container] of list<ContainerContribution>(groups.secondarySidebar).entries()) {
+        const id = `workbench.view.extension.${container.id}`;
+        addContainer(bag, container.id);
+        bag.add(registerSidebarView({ id, title: text(container.title), icon: codicon(container.icon) ?? 'extensions', order: 200 + index, command: id, hasViews: true, location: 'auxiliarybar' }));
+        if (!getCommand(id)) bag.add(registerCommand({ id, title: `Show ${text(container.title)}`, category: 'View', run: () => showView(id) }));
+    }
     for (const [index, container] of list<ContainerContribution>(groups.panel).entries()) {
         const id = `workbench.view.extension.${container.id}`;
         addContainer(bag, container.id);
@@ -158,11 +164,7 @@ function applyViews(extension: ExtensionDescription, value: unknown): Disposer {
             const title = text(view.name) || view.id;
             const component =
                 view.type === 'webview'
-                    ? () => (
-                          <ViewSection id={`ext.${view.id}`} title={title}>
-                              <EmptyState>Webview views are not supported in Tiny VSC yet.</EmptyState>
-                          </ViewSection>
-                      )
+                    ? () => <ExtensionWebviewView viewId={view.id} title={title} when={view.when} />
                     : () => <ExtensionTreeView viewId={view.id} title={title} when={view.when} welcome={welcome.filter((w) => w.view === view.id)} />;
             bag.add(registerView({ id: `ext.${view.id}`, title, order: 100 + index, container: containerFor(group), icon: codicon(view.icon), component }));
             const focus = `${view.id}.focus`;

@@ -1,13 +1,15 @@
 import { createSignal } from 'solid-js';
 import { isMac, appInfo } from '../../../lib/platform';
 import { fileUri, join } from '../../../lib/paths';
-import { isTauri } from '../../../lib/rpc';
+import { isTauri, RpcError } from '../../../lib/rpc';
 import { loadState, saveState } from '../../../lib/storage';
 import { workspace } from '../../../workspace';
+import { compatibility } from '../../management';
 import { extensions, type ExtensionDescription, reportHostExit } from '../../registry';
 import type { ActivateDto, ExtensionInfo, InitData } from '../dto';
 import { HostConnection, startNodeHost, startWorkerHost } from './connection';
 import { configurationSnapshot } from './configuration';
+import { webviewRoot } from './webview';
 
 type Installer = (connection: HostConnection) => void;
 
@@ -68,6 +70,7 @@ async function initData(): Promise<InitData> {
         configuration: await configurationSnapshot(),
         extensions: userExtensions().map(info),
         colorThemeKind: document.body.classList.contains('vs') ? 1 : 2,
+        webviewRoot: webviewRoot(),
     };
 }
 
@@ -102,9 +105,15 @@ function claimSlot(starting: Promise<HostConnection>, release: (pending: Promise
     return pending;
 }
 
-/** The host an extension runs in. Web extensions get a worker each, the rest share one Node process. */
+/** Set once the Node host cannot start because Node is not installed, so extensions with a `browser` entry use it. */
+let nodeMissing = false;
+
+/**
+ * The host an extension runs in. Like VS Code desktop, an extension with a `main` entry shares the Node process,
+ * and browser-only extensions get a worker each.
+ */
 function hostFor(extension: ExtensionDescription): Promise<HostConnection> {
-    if (extension.manifest.browser) {
+    if (compatibility(extension.manifest) === 'web' || (nodeMissing && extension.manifest.browser)) {
         let pending = workers.get(extension.id);
         if (!pending) {
             pending = claimSlot(startWorkerHost(extension), (done) => {
@@ -139,7 +148,14 @@ async function activateDto(extension: ExtensionDescription, reason: string): Pro
 
 /** Starts an extension's host if needed and runs its `activate`. */
 export async function activateInHost(extension: ExtensionDescription, reason: string): Promise<void> {
-    const connection = await hostFor(extension);
+    let connection: HostConnection;
+    try {
+        connection = await hostFor(extension);
+    } catch (err) {
+        if (nodeMissing || !extension.manifest.browser || !(err instanceof RpcError && err.code === 'notInstalled')) throw err;
+        nodeMissing = true;
+        connection = await hostFor(extension);
+    }
     if (connection.exited) throw new Error(connection.exited);
     connection.extensions.add(extension.id);
     await connection.rpc.request('$activate', await activateDto(extension, reason));
@@ -164,7 +180,7 @@ async function shutDown(pending: Promise<HostConnection> | undefined): Promise<v
  * when nothing else runs in it, otherwise this resolves false and the host has to restart.
  */
 export async function stopInHost(extension: ExtensionDescription): Promise<boolean> {
-    if (extension.manifest.browser) {
+    if (workers.has(extension.id)) {
         const pending = workers.get(extension.id);
         workers.delete(extension.id);
         await shutDown(pending);

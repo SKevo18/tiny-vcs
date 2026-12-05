@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js';
-import { fuzzyMatch } from '../lib/fuzzy';
+import { matchesFuzzyIconAware } from '../lib/iconLabel';
 
 export interface QuickPickButton {
     icon: string;
@@ -121,8 +121,8 @@ export function filterItems<T extends QuickPickItem>(items: T[], query: string, 
     if (!trimmed) return items.map((item) => ({ ...item, labelHighlights: undefined, descriptionHighlights: undefined }));
     const scored: { item: T; score: number }[] = [];
     for (const item of items) {
-        const label = fuzzyMatch(trimmed, item.label);
-        const description = matchOnDescription && item.description ? fuzzyMatch(trimmed, item.description) : undefined;
+        const label = matchesFuzzyIconAware(trimmed, item.label);
+        const description = matchOnDescription && item.description ? matchesFuzzyIconAware(trimmed, item.description) : undefined;
         if (!label && !description) {
             if (item.alwaysShow) scored.push({ item, score: -1000 });
             continue;

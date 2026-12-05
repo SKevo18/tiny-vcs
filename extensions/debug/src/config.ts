@@ -1,8 +1,12 @@
 import * as jsonc from 'jsonc-parser';
 import { activeCodeEditor, activeInput, openFile } from '@/editor/editors';
-import { basename, dirname, extname, join, relative } from '@/lib/paths';
+import { contributedDebugger, contributedDebuggers, snippetValue } from '@/extensions/contributions/debuggers';
+import { activateDebuggers, provideDebugConfigurations } from '@/extensions/host/main/debug';
+import { executeCommand } from '@/lib/commands';
+import { basename, dirname, extname, fileUri, join, relative } from '@/lib/paths';
 import { isMac, isWindows } from '@/lib/platform';
 import { call } from '@/lib/rpc';
+import { setting } from '@/lib/settings';
 import { showInputBox, showQuickPick } from '@/workbench/quickinput';
 import { workspaceRoot } from '@/workspace';
 
@@ -71,7 +75,13 @@ export function dynamicConfigurations(languageId: string | undefined): LaunchCon
     return [...python, ...go, ...node, ...php];
 }
 
-const TEMPLATES: { label: string; config: LaunchConfig }[] = [
+interface Template {
+    label: string;
+    description?: string;
+    config: Record<string, unknown>;
+}
+
+const TEMPLATES: Template[] = [
     { label: 'Python Debugger: Current File', config: { name: 'Python Debugger: Current File', type: 'debugpy', request: 'launch', program: '${file}', console: 'integratedTerminal' } },
     { label: 'Python Debugger: Module', config: { name: 'Python Debugger: Module', type: 'debugpy', request: 'launch', module: 'mymodule', console: 'integratedTerminal' } },
     { label: 'Python Debugger: Remote Attach', config: { name: 'Python Debugger: Remote Attach', type: 'debugpy', request: 'attach', connect: { host: 'localhost', port: 5678 }, pathMappings: [{ localRoot: '${workspaceFolder}', remoteRoot: '.' }] } },
@@ -82,16 +92,24 @@ const TEMPLATES: { label: string; config: LaunchConfig }[] = [
     { label: 'PHP: Listen for Xdebug', config: { name: 'Listen for Xdebug', type: 'php', request: 'launch', port: 9003 } },
 ];
 
-function templateText(configs: LaunchConfig[]): string {
+function templateText(configs: Record<string, unknown>[]): string {
     const body = JSON.stringify({ version: '0.2.0', configurations: configs }, null, 4);
     return `{\n    // Use IntelliSense to learn about possible attributes.\n    // Hover to view descriptions of existing attributes.\n${body.slice(2)}\n`;
+}
+
+/** The configuration snippets of the debuggers extensions contribute, which replace Tiny VSC's templates of the same type. */
+function templates(): Template[] {
+    const withSnippets = contributedDebuggers().filter((d) => d.configurationSnippets.length > 0);
+    const replaced = new Set(withSnippets.map((d) => d.type));
+    const contributed = withSnippets.flatMap((d) => d.configurationSnippets.map((s) => ({ label: s.label, description: s.description ?? d.label, config: snippetValue(s.body) as Record<string, unknown> })));
+    return [...TEMPLATES.filter((t) => !replaced.has(String(t.config.type))), ...contributed];
 }
 
 /** Appends a configuration template to launch.json, creating the file when needed, and opens it. */
 export async function addConfiguration(): Promise<void> {
     const root = workspaceRoot();
     if (!root) throw new Error('Open a folder to add a launch configuration.');
-    const picked = await showQuickPick({ placeholder: 'Select a configuration to add', items: TEMPLATES.map((t) => ({ ...t, icon: 'debug-alt' })) });
+    const picked = await showQuickPick({ placeholder: 'Select a configuration to add', matchOnDescription: true, items: templates().map((t) => ({ ...t, icon: 'debug-alt' })) });
     if (!picked) return;
     const file = await readLaunchFile(root);
     if (!file.exists) {
@@ -107,6 +125,15 @@ export async function addConfiguration(): Promise<void> {
     await openFile(file.path);
 }
 
+/** Initial configurations of the extension debugger for a language, from its providers or else from its manifest. */
+async function initialConfigurations(languageId: string | undefined, root: string): Promise<Record<string, unknown>[]> {
+    const entry = contributedDebuggers().find((d) => d.label && languageId !== undefined && d.languages.includes(languageId));
+    if (!entry) return [];
+    await activateDebuggers('onDebugInitialConfigurations');
+    const provided = await provideDebugConfigurations(entry.type, fileUri(root), 1);
+    return provided.length ? provided : entry.initialConfigurations;
+}
+
 /** Opens launch.json, creating it with a template for the active file when it is missing. */
 export async function openLaunchJson(): Promise<void> {
     const root = workspaceRoot();
@@ -114,8 +141,9 @@ export async function openLaunchJson(): Promise<void> {
     const file = await readLaunchFile(root);
     if (!file.exists) {
         const languageId = activeCodeEditor()?.getModel()?.getLanguageId();
+        const fromExtension = await initialConfigurations(languageId, root);
         await call('fs.createDir', { path: dirname(file.path) });
-        await call('fs.writeFile', { path: file.path, content: templateText([dynamicConfigurations(languageId)[0]]) });
+        await call('fs.writeFile', { path: file.path, content: templateText(fromExtension.length ? fromExtension : [dynamicConfigurations(languageId)[0]]) });
     }
     await openFile(file.path);
 }
@@ -127,6 +155,8 @@ interface VariableContext {
     selectedText: string | undefined;
     env: Record<string, string>;
     home: string | undefined;
+    /** Results of the commands of `${command:...}` variables. */
+    commands: ReadonlyMap<string, string>;
 }
 
 export class UnsupportedVariableError extends Error {
@@ -156,7 +186,12 @@ function fileVariable(name: string, ctx: VariableContext): string | undefined {
 
 function substituteOne(name: string, ctx: VariableContext): string {
     if (name.startsWith('env:')) return ctx.env[name.slice(4)] ?? '';
-    if (name.startsWith('input:') || name.startsWith('command:') || name.startsWith('config:')) throw new UnsupportedVariableError(name);
+    if (name.startsWith('command:')) return ctx.commands.get(name.slice('command:'.length)) ?? '';
+    if (name.startsWith('config:')) {
+        const value = setting<unknown>(name.slice('config:'.length));
+        return value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value);
+    }
+    if (name.startsWith('input:')) throw new UnsupportedVariableError(name);
     switch (name) {
         case 'workspaceFolder':
         case 'workspaceRoot':
@@ -189,10 +224,23 @@ function substitute(value: unknown, ctx: VariableContext): unknown {
     return value;
 }
 
+/** Runs the command of each `${command:name}` variable once. A debugger's `variables` map such names to command ids. */
+async function commandValues(text: string, config: LaunchConfig): Promise<Map<string, string>> {
+    const values = new Map<string, string>();
+    for (const [, name] of text.matchAll(/\$\{command:([^}]+)\}/g)) {
+        if (values.has(name)) continue;
+        // The commands usually ask the user something, so they run one after the other.
+        const value = await executeCommand(contributedDebugger(config.type)?.variables[name] ?? name, config);
+        if (value === undefined || value === null) throw new Error('cancelled');
+        values.set(name, String(value));
+    }
+    return values;
+}
+
 /** Replaces `${...}` variables in a configuration. Rejects with a readable error for unsupported ones. */
 export async function resolveConfiguration(config: LaunchConfig): Promise<LaunchConfig> {
     const prepared = { ...config };
-    if (prepared.module === '${command:pickModule}') {
+    if (prepared.module === '${command:pickModule}' && !contributedDebugger(config.type)?.variables.pickModule) {
         const input = activeInput();
         const guess = input?.kind === 'file' ? basename(input.path).replace(/\.py$/, '') : '';
         const module = await showInputBox({ prompt: 'Enter a Python module or package name', value: guess, validate: (v) => (v.trim() ? undefined : 'Enter a module name') });
@@ -213,6 +261,7 @@ export async function resolveConfiguration(config: LaunchConfig): Promise<Launch
         selectedText: model && selection ? model.getValueInRange(selection) : undefined,
         env,
         home: info?.home ?? undefined,
+        commands: await commandValues(text, prepared),
     };
     return substitute(prepared, ctx) as LaunchConfig;
 }

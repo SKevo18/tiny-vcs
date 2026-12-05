@@ -3,6 +3,7 @@ import { loadState, saveState } from '../lib/storage';
 
 const SIZES_KEY = 'workbench.viewSections';
 const OPEN_KEY = 'workbench.viewSectionsOpen';
+const TOP_KEY = 'workbench.viewContainerTops';
 const MIN_SECTION = 44;
 const DEFAULT_SECTION = 200;
 
@@ -10,12 +11,18 @@ type SectionSizes = Record<string, Record<string, number>>;
 
 const [sizes, setSizes] = createSignal<SectionSizes>({});
 const [openStates, setOpenStates] = createSignal<Record<string, boolean>>({});
+const [topHeights, setTopHeights] = createSignal<Record<string, number>>({});
 
-/** Loads section sizes and which contained views the user collapsed or expanded. */
+/** Loads section sizes, which contained views the user collapsed or expanded, and the heights of container tops. */
 export async function loadSectionSizes(): Promise<void> {
-    const [storedSizes, storedOpen] = await Promise.all([loadState<SectionSizes>(SIZES_KEY, {}), loadState<Record<string, boolean>>(OPEN_KEY, {})]);
+    const [storedSizes, storedOpen, storedTops] = await Promise.all([
+        loadState<SectionSizes>(SIZES_KEY, {}),
+        loadState<Record<string, boolean>>(OPEN_KEY, {}),
+        loadState<Record<string, number>>(TOP_KEY, {}),
+    ]);
     setSizes(storedSizes);
     setOpenStates(storedOpen);
+    setTopHeights(storedTops);
 }
 
 function writeSizes(next: SectionSizes) {
@@ -31,6 +38,20 @@ export function storedSectionOpen(viewId: string): boolean | undefined {
 export function storeSectionOpen(viewId: string, open: boolean): void {
     setOpenStates((states) => ({ ...states, [viewId]: open }));
     saveState(OPEN_KEY, openStates());
+}
+
+/** The height the user dragged the top area of a container to, above its first section. */
+export function storedTopHeight(container: string): number | undefined {
+    return topHeights()[container];
+}
+
+/** Remembers the height of a container's top area, or forgets it to go back to the natural height. */
+export function storeTopHeight(container: string, height: number | undefined): void {
+    const next = { ...topHeights() };
+    if (height === undefined) delete next[container];
+    else next[container] = height;
+    setTopHeights(next);
+    saveState(TOP_KEY, next);
 }
 
 export interface SectionEntry {

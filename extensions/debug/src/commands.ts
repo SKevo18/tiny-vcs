@@ -3,7 +3,7 @@ import { registerCommands } from '@/lib/commands';
 import { registerDefaultKeybindings } from '@/lib/keybindings';
 import { showPanelView, showSidebarView } from '@/workbench/layout';
 import { notify } from '@/workbench/notifications';
-import { editBreakpoint } from './breakpointInput';
+import { editBreakpoint, editFunctionBreakpointName } from './breakpointInput';
 import { breakpointsActive, removeAllBreakpoints, setBreakpointsActive, toggleBreakpoint } from './breakpoints';
 import { addConfiguration, openLaunchJson } from './config';
 import { clearConsole } from './console';
@@ -73,6 +73,7 @@ export function registerDebugCommands(): void {
         { id: 'editor.debug.action.conditionalBreakpoint', title: 'Add Conditional Breakpoint...', category: CATEGORY, run: withLocation((path, line) => editBreakpoint(path, line, 'condition')) },
         { id: 'editor.debug.action.addLogPoint', title: 'Add Logpoint...', category: CATEGORY, run: withLocation((path, line) => editBreakpoint(path, line, 'logMessage')) },
         { id: 'editor.debug.action.runToCursor', title: 'Run to Cursor', category: CATEGORY, when: "debugState == 'stopped'", run: withLocation(runToLine) },
+        { id: 'workbench.debug.viewlet.action.addFunctionBreakpointAction', title: 'Add Function Breakpoint', category: CATEGORY, run: () => editFunctionBreakpointName() },
         { id: 'workbench.debug.viewlet.action.removeAllBreakpoints', title: 'Remove All Breakpoints', category: CATEGORY, run: removeAllBreakpoints },
         { id: 'workbench.debug.viewlet.action.toggleBreakpointsActivatedAction', title: 'Toggle Activate Breakpoints', category: CATEGORY, run: () => setBreakpointsActive(!breakpointsActive()) },
         { id: 'debug.addToWatchExpressions', title: 'Add to Watch', category: CATEGORY, run: () => {

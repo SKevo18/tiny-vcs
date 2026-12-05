@@ -1,6 +1,5 @@
 .gh-account {
     flex-shrink: 0;
-    border-bottom: 1px solid var(--vscode-sideBarSectionHeader-border);
 }
 
 .gh-account-icon {
@@ -725,6 +724,6 @@
     margin-bottom: 0;
 }
 
-.gh-account + .view-section {
+.view-container-top:has(.gh-account) + .view-section {
     flex-shrink: 0;
 }

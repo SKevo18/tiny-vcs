@@ -4,12 +4,13 @@ import { registerSettings } from '@/lib/settings-schema';
 import { registerStatusItem } from '@/workbench/statusbar';
 import { registerPanelView } from '@/workbench/views';
 import { workspaceRoot } from '@/workspace';
-import { breakpointsChanged, exceptionsChanged, loadBreakpoints } from './breakpoints';
+import { breakpointsChanged, exceptionsChanged, loadBreakpoints, otherBreakpointsChanged } from './breakpoints';
 import { registerDebugCommands } from './commands';
 import { launchJsonPath } from './config';
 import { clearConsole } from './console';
 import { DebugConsoleView } from './DebugConsole';
 import { registerDebugEditor } from './editor';
+import { connectExtensionApi } from './extensionApi';
 import { loadWorkspaceDebugState, reloadLaunchFile } from './launch';
 import { focusedSession, sessions, stopAllSessions } from './manager';
 import { registerRunView } from './RunView';
@@ -61,7 +62,16 @@ export function activate(): void {
     registerViews();
     registerDebugCommands();
     registerDebugEditor();
+    connectExtensionApi();
     breakpointsChanged.on(resendBreakpoints);
+    otherBreakpointsChanged.on(() => {
+        for (const session of sessions()) {
+            Promise.all([session.sendFunctionBreakpoints(), session.sendDataBreakpoints()]).catch((err: unknown) => {
+                // A session that is shutting down rejects requests, and its breakpoints no longer matter.
+                console.warn('cannot update function or data breakpoints', err);
+            });
+        }
+    });
     exceptionsChanged.on(() => {
         for (const session of sessions()) {
             session.sendExceptionBreakpoints().catch((err: unknown) => {

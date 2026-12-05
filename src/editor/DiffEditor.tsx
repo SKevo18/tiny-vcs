@@ -9,6 +9,7 @@ import type { DiffSide, EditorInput } from './editors';
 import { ensureHighlighting } from './highlight';
 import { languageForPath } from './languages';
 import { editorOptions } from './options';
+import { acquireVirtualDocument, releaseVirtualDocument } from './virtualDocuments';
 
 type DiffInput = Extract<EditorInput, { kind: 'diff' }>;
 
@@ -41,6 +42,7 @@ function sideName(side: DiffSide): string {
         case 'git':
             return side.path;
         case 'text':
+        case 'virtual':
             return side.name;
         case 'empty':
             return side.name ?? 'empty';
@@ -53,6 +55,10 @@ function scratchModel(content: string, path: string, language?: string): monaco.
 }
 
 async function resolveSide(side: DiffSide, languageHint: string): Promise<ResolvedSide> {
+    if (side.type === 'virtual') {
+        const model = await acquireVirtualDocument(side.uri);
+        return { model, editable: false, release: () => releaseVirtualDocument(side.uri) };
+    }
     if (side.type === 'file') {
         const doc = await acquireDocument(side.path);
         return { model: doc.model, editable: !doc.readonly, release: () => releaseDocument(side.path) };

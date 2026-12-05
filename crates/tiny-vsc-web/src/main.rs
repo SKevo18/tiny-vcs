@@ -13,7 +13,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::Deserialize;
@@ -68,6 +68,26 @@ async fn open_socket(State(state): State<AppState>, headers: HeaderMap, Query(qu
         return (StatusCode::UNAUTHORIZED, "missing or wrong token, or a foreign origin").into_response();
     }
     ws.on_upgrade(move |socket| serve(socket, state))
+}
+
+/// Serves webview HTML and files at `/webview/<token>/<id>/...`. The path stays encoded, so the core decodes
+/// it once and checks it against the webview's roots.
+async fn webview(State(state): State<AppState>, uri: Uri) -> Response {
+    let rest = uri.path().strip_prefix("/webview/").unwrap_or_default();
+    let Some((token, path)) = rest.split_once('/') else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if token != &*state.token {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let core = state.core.clone();
+    let path = path.to_owned();
+    let Ok(response) = tokio::task::spawn_blocking(move || core.webview_response(&path)).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let status = StatusCode::from_u16(response.status).unwrap_or(StatusCode::NOT_FOUND);
+    let headers = [(header::CONTENT_TYPE, response.mime), (header::CACHE_CONTROL, "no-cache"), (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
+    (status, headers, response.body).into_response()
 }
 
 /// Runs calls as they arrive and sends their replies and every core event until the browser leaves.
@@ -129,7 +149,7 @@ async fn main() -> anyhow::Result<()> {
     let token: Arc<str> = std::env::var("TINY_VSC_WEB_TOKEN").unwrap_or_else(|_| random_token()).into();
     let (events, _) = broadcast::channel(8192);
     let core = Core::new(Arc::new(BroadcastSink(events.clone())), AppPaths::standard());
-    let app = Router::new().route("/socket", get(open_socket)).with_state(AppState {
+    let app = Router::new().route("/socket", get(open_socket)).route("/webview/{*rest}", get(webview)).with_state(AppState {
         core: core.clone(),
         events,
         token: token.clone(),

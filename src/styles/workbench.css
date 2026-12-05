@@ -843,16 +843,26 @@ body.sash-dragging-h * {
     margin-top: 4px;
 }
 
-.quick-input-separator {
-    padding: 4px 8px 2px;
-    font-size: 11px;
-    text-align: right;
-    color: var(--vscode-pickerGroup-foreground);
+/* The first item of a group carries the group label at its right and the separator line above it, like VS Code. */
+.quick-input-item.has-separator {
+    position: relative;
+}
+
+.quick-input-item.has-separator:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
     border-top: 1px solid var(--vscode-pickerGroup-border);
 }
 
-.quick-input-separator:first-child {
-    border-top: none;
+.quick-input-separator {
+    flex-shrink: 0;
+    margin-left: auto;
+    font-size: 11px;
+    white-space: nowrap;
+    color: var(--vscode-pickerGroup-foreground);
 }
 
 .quick-input-item {

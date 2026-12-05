@@ -49,6 +49,8 @@ export interface Capabilities {
     supportTerminateDebuggee?: boolean;
     supportsCompletionsRequest?: boolean;
     supportsValueFormattingOptions?: boolean;
+    supportsFunctionBreakpoints?: boolean;
+    supportsDataBreakpoints?: boolean;
     exceptionBreakpointFilters?: ExceptionBreakpointsFilter[];
 }
 
@@ -184,3 +186,10 @@ export interface EventBodies {
 }
 
 export type TypedEvent = { [K in keyof EventBodies]: { event: K; body: EventBodies[K] } }[keyof EventBodies];
+
+export interface DataBreakpointInfoResponse {
+    dataId: string | null;
+    description: string;
+    accessTypes?: ('read' | 'write' | 'readWrite')[];
+    canPersist?: boolean;
+}

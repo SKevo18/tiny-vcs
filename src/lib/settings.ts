@@ -103,6 +103,11 @@ export function registerLanguageDefaults(languageId: string, values: SettingsObj
     };
 }
 
+/** The `configurationDefaults` language sections of extensions, keyed by language id. Reactive. */
+export function languageDefaultValues(): Record<string, SettingsObject> {
+    return languageDefaults();
+}
+
 /** Every key with a user or workspace value. */
 export function configuredKeys(): string[] {
     return [...new Set([...Object.keys(user()), ...Object.keys(workspace())])];

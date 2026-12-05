@@ -29,4 +29,20 @@ describe('globToRegExp', () => {
         expect(re.test('page.tpl')).toBe(true);
         expect(re.test('page.tpl.bak')).toBe(false);
     });
+
+    test('brace options are globs and may nest', () => {
+        const re = globToRegExp('**/{*.java,pom.xml,build.{gradle,gradle.kts}}');
+        expect(re.test('src/Main.java')).toBe(true);
+        expect(re.test('pom.xml')).toBe(true);
+        expect(re.test('app/build.gradle.kts')).toBe(true);
+        expect(re.test('src/Main.javax')).toBe(false);
+    });
+
+    test('character classes and their negation', () => {
+        expect(globToRegExp('file[0-9].txt').test('file7.txt')).toBe(true);
+        expect(globToRegExp('file[0-9].txt').test('filex.txt')).toBe(false);
+        expect(globToRegExp('file[!0-9].txt').test('filex.txt')).toBe(true);
+        expect(globToRegExp('a[!x]b').test('a/b')).toBe(false);
+        expect(globToRegExp('a[b').test('a[b')).toBe(true);
+    });
 });

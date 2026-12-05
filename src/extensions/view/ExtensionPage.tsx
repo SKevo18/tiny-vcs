@@ -202,16 +202,7 @@ function Header(props: { data: PageData; extension?: ExtensionDescription; names
     );
 }
 
-const DEPENDENCY_ICONS: Record<DependencyStatus, string> = { enabled: 'pass', disabled: 'circle-slash', blocked: 'warning', missing: 'error', vscodeBuiltin: 'error' };
-
-/** VS Code built-in extensions whose job Tiny VSC does its own way, without their API. */
-const TINY_VSC_COUNTERPARTS: Readonly<Record<string, string>> = {
-    'vscode.git': 'Git',
-    'vscode.git-base': 'Git',
-    'vscode.github': 'GitHub',
-    'vscode.github-authentication': 'GitHub',
-    'vscode.markdown-language-features': 'Markdown',
-};
+const DEPENDENCY_ICONS: Record<DependencyStatus, string> = { enabled: 'pass', disabled: 'circle-slash', blocked: 'warning', missing: 'error', provided: 'pass', vscodeBuiltin: 'error' };
 
 interface OpenVsxLookup {
     found?: ReadonlyMap<string, OpenVsxLatest>;
@@ -227,11 +218,8 @@ function missingText(id: string, lookup: OpenVsxLookup): string {
 
 function dependencyText(dependency: DependencyInfo, lookup: OpenVsxLookup): string {
     const provider = dependency.provider;
-    if (dependency.status === 'vscodeBuiltin') {
-        const counterpart = TINY_VSC_COUNTERPARTS[dependency.id];
-        const own = counterpart ? ` Tiny VSC has its own ${counterpart} support, but not this extension's API.` : '';
-        return `Built into VS Code, not available in Tiny VSC.${own}`;
-    }
+    if (dependency.status === 'provided') return 'Provided by Tiny VSC';
+    if (dependency.status === 'vscodeBuiltin') return 'Built into VS Code, not available in Tiny VSC';
     if (!provider) return missingText(dependency.id, lookup);
     if (dependency.status === 'disabled') return 'Disabled';
     if (dependency.status === 'blocked') return `Installed, but ${STATE_LABELS[extensionState(provider.id)].toLowerCase()}`;

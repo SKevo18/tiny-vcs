@@ -17,10 +17,23 @@ export interface TerminalLaunch {
     cwd: string;
     name: string;
     shell?: string;
+    /** Arguments for `shell`. Without them the core starts a login shell. */
+    args?: string[];
+    env?: Record<string, string>;
     /** Typed into the shell once it printed its first output. */
     command?: string;
     /** Folders that relative file links resolve against, after `cwd`. */
     linkRoots: string[];
+    /** Runs the terminal through an extension's Pseudoterminal instead of a process. */
+    pseudo?: PseudoBackend;
+}
+
+/** The extension side of a Pseudoterminal. Its output reaches the terminal through `receive` and `processExited`. */
+export interface PseudoBackend {
+    open(cols: number, rows: number): void;
+    input(data: string): void;
+    resize(cols: number, rows: number): void;
+    close(): void;
 }
 
 export interface TerminalHooks {
@@ -54,7 +67,7 @@ export class TerminalInstance {
     readonly host = document.createElement('div');
     readonly term: Terminal;
     readonly search = new SearchAddon({ highlightLimit: 1000 });
-    readonly launch: TerminalLaunch;
+    launch: TerminalLaunch;
     readonly name: Accessor<string>;
     readonly setName: (name: string) => void;
     readonly exited: Accessor<boolean>;
@@ -76,6 +89,8 @@ export class TerminalInstance {
     #fitQueued = false;
     #focusOnAttach = false;
     #command: string | undefined;
+    readonly #exitListeners = new Set<(code: number | null) => void>();
+    readonly #outputListeners = new Set<(data: string) => void>();
 
     constructor(launch: TerminalLaunch, hooks: TerminalHooks) {
         this.launch = launch;
@@ -150,10 +165,15 @@ export class TerminalInstance {
 
     async #spawn() {
         this.#started = true;
+        if (this.launch.pseudo) {
+            this.launch.pseudo.open(this.term.cols, this.term.rows);
+            return;
+        }
         spawning += 1;
         const { cols, rows } = this.term;
         try {
-            const { id } = await call<{ id: number }>('pty.spawn', { cwd: this.launch.cwd, cols, rows, shell: this.launch.shell });
+            const { shell, args, env, cwd } = this.launch;
+            const { id } = await call<{ id: number }>('pty.spawn', { cwd, cols, rows, shell, args, env });
             this.#ptyId = id;
             if (this.#disposed) {
                 void this.#kill();
@@ -182,6 +202,7 @@ export class TerminalInstance {
     /** Queues shell output. Writes reach xterm once per animation frame. */
     receive(data: string): void {
         this.#incoming += data;
+        for (const listener of this.#outputListeners) listener(data);
         if (this.#command !== undefined) {
             const command = this.#command;
             this.#command = undefined;
@@ -206,11 +227,54 @@ export class TerminalInstance {
         if (this.#ptyId !== undefined) byPty.delete(this.#ptyId);
         this.term.write(`\r\n\x1b[0m[Process completed with exit code ${code ?? 'unknown'}]\r\n`);
         this.term.options.cursorBlink = false;
+        for (const listener of this.#exitListeners) listener(code);
+        this.#exitListeners.clear();
+    }
+
+    /** Calls `listener` once when the process exits or the terminal is disposed while it runs. */
+    onExit(listener: (code: number | null) => void): () => void {
+        this.#exitListeners.add(listener);
+        return () => this.#exitListeners.delete(listener);
+    }
+
+    /** Calls `listener` with every chunk of output, for tasks that scan it for problems. */
+    onOutput(listener: (data: string) => void): () => void {
+        this.#outputListeners.add(listener);
+        return () => this.#outputListeners.delete(listener);
+    }
+
+    /** Starts a new process in a terminal whose process exited, the way tasks reuse their terminal. */
+    relaunch(launch: Partial<TerminalLaunch>, clear: boolean): void {
+        if (!this.exited() || this.#disposed) return;
+        this.launch = { ...this.launch, ...launch };
+        this.#command = this.launch.command;
+        this.#ptyId = undefined;
+        this.#started = false;
+        this.#outgoing = '';
+        if (clear) this.term.reset();
+        this.setName(this.launch.name);
+        this.#setExited(false);
+        this.applyOptions(terminalOptions());
+        if (this.term.element && this.host.isConnected) void this.#spawn();
+    }
+
+    /** Starts the process before the terminal is shown, at the default size until it is attached and fitted. */
+    start(): void {
+        if (!this.#started && !this.#disposed) void this.#spawn();
+    }
+
+    /** Ends the process and keeps the terminal with its output. */
+    kill(): void {
+        void this.#kill();
     }
 
     /** Sends input to the shell. Writes go out one at a time so keystrokes keep their order. */
     send(data: string): void {
         if (this.exited()) return;
+        if (this.launch.pseudo) {
+            this.launch.pseudo.input(data);
+            return;
+        }
         this.#outgoing += data;
         void this.#drain();
     }
@@ -251,7 +315,12 @@ export class TerminalInstance {
     }
 
     #resizePty() {
-        if (this.#ptyId === undefined || this.exited()) return;
+        if (this.exited()) return;
+        if (this.launch.pseudo) {
+            if (this.#started) this.launch.pseudo.resize(this.term.cols, this.term.rows);
+            return;
+        }
+        if (this.#ptyId === undefined) return;
         call('pty.resize', { id: this.#ptyId, cols: this.term.cols, rows: this.term.rows }).catch((err: unknown) => {
             // A resize racing with the exit of the shell fails harmlessly, so it is only logged.
             console.debug('terminal resize failed', err);
@@ -278,7 +347,14 @@ export class TerminalInstance {
     }
 
     async #kill() {
-        if (this.#ptyId === undefined || this.exited()) return;
+        if (this.exited()) return;
+        if (this.launch.pseudo) {
+            this.launch.pseudo.close();
+            // VS Code ends a Pseudoterminal when it closes it, whether or not the extension fires onDidClose.
+            if (!this.#disposed) this.processExited(null);
+            return;
+        }
+        if (this.#ptyId === undefined) return;
         try {
             await call('pty.kill', { id: this.#ptyId });
         } catch (err) {
@@ -291,6 +367,8 @@ export class TerminalInstance {
         if (this.#disposed) return;
         this.#disposed = true;
         void this.#kill();
+        if (!this.exited()) for (const listener of this.#exitListeners) listener(null);
+        this.#exitListeners.clear();
         if (this.#ptyId !== undefined) byPty.delete(this.#ptyId);
         this.term.dispose();
         this.host.remove();

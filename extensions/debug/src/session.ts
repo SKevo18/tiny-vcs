@@ -3,10 +3,11 @@ import { basename } from '@/lib/paths';
 import { notify, withProgress } from '@/workbench/notifications';
 import { appendOutput } from '@/contrib/output';
 import { adapterKind } from './adapters';
-import { breakpoints, breakpointsActive, breakpointsFor, enabledExceptionFilters, setBreakpointStatus, setExceptionFilters } from './breakpoints';
+import { breakpoints, breakpointsActive, breakpointsFor, dataBreakpoints, enabledExceptionFilters, functionBreakpoints, setBreakpointStatus, setExceptionFilters } from './breakpoints';
 import type { LaunchConfig } from './config';
 import { appendConsoleOutput, appendConsoleResult } from './console';
 import type { Capabilities, DapBreakpoint, DapEvent, DapRequest, OutputEventBody, ProgressEventBody, RunInTerminalArguments, StackFrame, StartDebuggingArguments, StoppedEventBody, Thread, TypedEvent } from './protocol';
+import type { AdapterTracker } from '@/extensions/host/main/debug';
 import { AdapterConnection, type AdapterEndpoint } from './transport';
 
 export type SessionState = 'initializing' | 'running' | 'stopped' | 'terminated';
@@ -28,7 +29,12 @@ export interface SessionHost {
     onEnded(session: DebugSession): void;
     runInTerminal(args: RunInTerminalArguments): Promise<unknown>;
     startChild(parent: DebugSession, args: StartDebuggingArguments): Promise<void>;
+    /** An event the DAP specification does not define, which extensions receive. */
+    onCustomEvent(session: DebugSession, event: DapEvent): void;
 }
+
+/** Events the views handle. Every other event goes to extensions as a custom event, like in VS Code. */
+const STANDARD_EVENTS = new Set(['initialized', 'stopped', 'continued', 'output', 'terminated', 'exited', 'thread', 'breakpoint', 'process', 'capabilities', 'invalidated', 'progressStart', 'progressUpdate', 'progressEnd', 'loadedSource', 'module', 'memory']);
 
 const FRAME_PAGE = 50;
 let nextSessionId = 1;
@@ -41,32 +47,40 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined>
 
 export class DebugSession {
     readonly id = nextSessionId++;
-    readonly type: string;
     readonly #capabilities = createSignal<Capabilities>({});
     readonly #threads = createSignal<ThreadInfo[]>([]);
     readonly #state = createSignal<SessionState>('initializing');
     readonly #processName = createSignal<string | undefined>();
     #connection: AdapterConnection | undefined;
     #adapterIds = new Map<number, string>();
+    /** The adapter's view of each breakpoint, by breakpoint id. */
+    #protocolBreakpoints = new Map<string, DapBreakpoint>();
     #progress = new Map<string, { report: (message: string) => void; done: () => void }>();
     #stopping = false;
     #ended = false;
     #configured = false;
     /** One-shot breakpoint for Run to Cursor. */
     tempBreakpoint: { path: string; line: number } | undefined;
+    /** How the adapter is reached. Set by `start`. */
+    endpoint: AdapterEndpoint | undefined;
+    /** Whether the adapter came from an extension's descriptor factory, which then also serves child sessions. */
+    fromExtension = false;
+    /** The trackers extensions attached, which see every message. */
+    tracker: AdapterTracker | undefined;
 
     constructor(
         readonly name: string,
         /** The configuration as written, kept for restarts. */
         readonly launchConfig: LaunchConfig,
         /** Arguments of the launch or attach request after variable substitution. */
-        readonly args: LaunchConfig,
-        readonly endpoint: AdapterEndpoint,
+        public args: LaunchConfig,
         readonly noDebug: boolean,
         readonly host: SessionHost,
         readonly parent?: DebugSession,
-    ) {
-        this.type = args.type;
+    ) {}
+
+    get type(): string {
+        return this.args.type;
     }
 
     capabilities = (): Capabilities => this.#capabilities[0]();
@@ -87,12 +101,23 @@ export class DebugSession {
         return this.#connection.request<T>(command, args);
     }
 
-    async start(): Promise<void> {
-        this.#connection = await AdapterConnection.open(this.endpoint, {
+    /** The adapter's breakpoint for a breakpoint id, for `DebugSession.getDebugProtocolBreakpoint`. */
+    protocolBreakpoint(id: string): DapBreakpoint | undefined {
+        return this.#protocolBreakpoints.get(id);
+    }
+
+    async start(endpoint: AdapterEndpoint): Promise<void> {
+        this.endpoint = endpoint;
+        this.tracker?.notify('willStart');
+        this.#connection = await AdapterConnection.open(endpoint, {
             onEvent: (event) => this.#onEvent(event),
             onRequest: (request) => this.#onReverseRequest(request),
             onLog: (line) => appendOutput('Debug Adapter', `[${this.name}] ${line}\n`),
-            onExit: () => this.end(),
+            onExit: (code) => {
+                this.tracker?.notify('exit', code ?? undefined);
+                this.end();
+            },
+            onTrack: this.tracker ? (direction, message) => this.tracker?.notify(direction === 'toAdapter' ? 'willReceive' : 'didSend', message) : undefined,
         });
         const capabilities = await this.request<Capabilities | undefined>('initialize', {
             clientID: 'tiny-vsc',
@@ -126,6 +151,7 @@ export class DebugSession {
     async #configure() {
         const paths = new Set(breakpoints().map((b) => b.path));
         await Promise.all([...paths].map((path) => this.sendBreakpoints(path)));
+        await Promise.all([this.sendFunctionBreakpoints(), this.sendDataBreakpoints()]);
         await this.sendExceptionBreakpoints();
         if (this.capabilities().supportsConfigurationDoneRequest) await this.request('configurationDone');
         this.#configured = true;
@@ -152,12 +178,39 @@ export class DebugSession {
             lines: [...list.map((b) => b.line), ...temp.map((t) => t.line)],
             sourceModified: false,
         });
+        this.#applyResults(list, body.breakpoints);
+    }
+
+    /** Records what the adapter answered for each breakpoint, in the order they were sent. */
+    #applyResults(list: readonly { id: string }[], results: readonly DapBreakpoint[]) {
         const updates = list.map((b, index): [string, { verified: boolean; message?: string; line?: number }] => {
-            const result = body.breakpoints[index] as DapBreakpoint | undefined;
+            const result = results[index] as DapBreakpoint | undefined;
             if (result?.id !== undefined) this.#adapterIds.set(result.id, b.id);
+            if (result) this.#protocolBreakpoints.set(b.id, result);
             return [b.id, { verified: result?.verified ?? false, message: result?.message, line: result?.line }];
         });
         setBreakpointStatus(updates);
+    }
+
+    #canSend(): boolean {
+        return !this.noDebug && this.#connection !== undefined && !this.#connection.closed;
+    }
+
+    async sendFunctionBreakpoints(): Promise<void> {
+        const caps = this.capabilities();
+        if (!this.#canSend() || !caps.supportsFunctionBreakpoints) return;
+        const list = breakpointsActive() ? functionBreakpoints().filter((b) => b.enabled) : [];
+        const body = await this.request<{ breakpoints: DapBreakpoint[] }>('setFunctionBreakpoints', {
+            breakpoints: list.map((b) => ({ name: b.name, condition: caps.supportsConditionalBreakpoints ? b.condition : undefined, hitCondition: caps.supportsHitConditionalBreakpoints ? b.hitCondition : undefined })),
+        });
+        this.#applyResults(list, body.breakpoints);
+    }
+
+    async sendDataBreakpoints(): Promise<void> {
+        if (!this.#canSend() || !this.capabilities().supportsDataBreakpoints) return;
+        const list = breakpointsActive() ? dataBreakpoints().filter((b) => b.enabled && b.sessionId === this.id) : [];
+        const body = await this.request<{ breakpoints: DapBreakpoint[] }>('setDataBreakpoints', { breakpoints: list.map((b) => ({ dataId: b.dataId, accessType: b.accessType })) });
+        this.#applyResults(list, body.breakpoints);
     }
 
     async sendExceptionBreakpoints(): Promise<void> {
@@ -209,6 +262,7 @@ export class DebugSession {
                 this.#onProgress(typed.event, typed.body);
                 break;
             default:
+                if (!STANDARD_EVENTS.has(event.event)) this.host.onCustomEvent(this, event);
                 break;
         }
     }
@@ -244,6 +298,7 @@ export class DebugSession {
     #onBreakpoint(body: { reason: string; breakpoint: DapBreakpoint }) {
         const id = body.breakpoint.id === undefined ? undefined : this.#adapterIds.get(body.breakpoint.id);
         if (!id || body.reason === 'removed') return;
+        this.#protocolBreakpoints.set(id, body.breakpoint);
         setBreakpointStatus([[id, { verified: body.breakpoint.verified, message: body.breakpoint.message, line: body.breakpoint.line }]]);
     }
 
@@ -308,6 +363,7 @@ export class DebugSession {
             return;
         }
         this.#stopping = true;
+        this.tracker?.notify('willStop');
         const connection = this.#connection;
         if (connection && !connection.closed) {
             if (terminateDebuggee && this.capabilities().supportsTerminateRequest && !this.isAttach) {

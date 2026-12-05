@@ -1,8 +1,9 @@
 //! Debug adapter transports.
 //!
 //! Debug adapters speak the Debug Adapter Protocol, which frames JSON messages with the same
-//! `Content-Length` headers as LSP. The core only spawns adapters (or connects to them over TCP)
-//! and moves raw JSON strings. The frontend implements the protocol.
+//! `Content-Length` headers as LSP. The core only spawns adapters (or connects to them over TCP,
+//! a Unix domain socket or a Windows named pipe) and moves raw JSON strings. The frontend
+//! implements the protocol.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -44,6 +45,12 @@ struct ConnectParams {
     spawn: Option<SpawnParams>,
 }
 
+#[derive(Deserialize)]
+struct PipeParams {
+    /// A Unix domain socket path, or a `\\.\pipe\name` path on Windows.
+    path: String,
+}
+
 fn localhost() -> String {
     "127.0.0.1".to_owned()
 }
@@ -57,6 +64,10 @@ pub(crate) async fn dispatch(core: &Core, name: &str, p: Value) -> RpcResult {
         "connect" => {
             let connect_params: ConnectParams = params(p)?;
             reply(json!({ "id": connect(core, connect_params).await? }))
+        }
+        "connectPipe" => {
+            let pipe_params: PipeParams = params(p)?;
+            reply(json!({ "id": connect_pipe(core, &pipe_params.path).await? }))
         }
         "freePort" => reply(free_port()?),
         _ => core.inner.debuggers.dispatch(name, p),
@@ -133,6 +144,30 @@ async fn connect(core: &Core, p: ConnectParams) -> Result<u32, RpcError> {
     stream.set_nodelay(true).ok();
     let (reader, writer) = stream.into_split();
     run(core, id, reader, writer, child);
+    Ok(id)
+}
+
+/// Connects to an adapter that listens on a Unix domain socket, like VS Code's `DebugAdapterNamedPipeServer`.
+#[cfg(unix)]
+async fn connect_pipe(core: &Core, path: &str) -> Result<u32, RpcError> {
+    let stream = tokio::net::UnixStream::connect(path)
+        .await
+        .map_err(|err| RpcError::failed(format!("cannot connect to debug adapter at {path}: {err}")))?;
+    let id = core.inner.debuggers.reserve();
+    let (reader, writer) = stream.into_split();
+    run(core, id, reader, writer, None);
+    Ok(id)
+}
+
+/// Connects to an adapter that listens on a Windows named pipe, like VS Code's `DebugAdapterNamedPipeServer`.
+#[cfg(windows)]
+async fn connect_pipe(core: &Core, path: &str) -> Result<u32, RpcError> {
+    let client = tokio::net::windows::named_pipe::ClientOptions::new()
+        .open(path)
+        .map_err(|err| RpcError::failed(format!("cannot connect to debug adapter at {path}: {err}")))?;
+    let id = core.inner.debuggers.reserve();
+    let (reader, writer) = tokio::io::split(client);
+    run(core, id, reader, writer, None);
     Ok(id)
 }
 

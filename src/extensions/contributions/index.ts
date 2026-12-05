@@ -1,6 +1,7 @@
 import { registerContributionPoint, registerExtensionSource } from '../registry';
 import { listInstalledExtensions } from '../management';
 import { applyConfiguration, applyConfigurationDefaults, applyKeybindings } from './configuration';
+import { applyDebuggers } from './debuggers';
 import { applyGrammars, applyLanguages } from './languages';
 import { applySnippets } from './snippets';
 import { applyThemes } from './themes';
@@ -17,5 +18,6 @@ export function installContributionPoints(): void {
     registerContributionPoint('configuration', applyConfiguration);
     registerContributionPoint('configurationDefaults', applyConfigurationDefaults);
     registerContributionPoint('keybindings', applyKeybindings);
+    registerContributionPoint('debuggers', applyDebuggers);
     registerExtensionSource(listInstalledExtensions);
 }

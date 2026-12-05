@@ -2,6 +2,7 @@ import * as monaco from 'monaco-editor';
 import { createEffect, createRoot, on } from 'solid-js';
 import { registerEditorContribution, trackLineMarkers } from '@/editor/contributions';
 import { allDocuments } from '@/editor/documents';
+import { attachInlineValues, type InlineValueFrame, provideEvaluatableExpression } from '@/extensions/host/main/languages-debug';
 import { showContextMenu } from '@/workbench/contextmenu';
 import { type Breakpoint, breakpointAt, breakpointIcon, breakpointStatus, breakpoints, breakpointsActive, moveBreakpoints, removeBreakpoints, toggleBreakpoint, updateBreakpoint } from './breakpoints';
 import { editBreakpoint } from './breakpointInput';
@@ -192,7 +193,7 @@ function registerHover() {
         async provideHover(model, position) {
             const session = focusedSession();
             if (!session || session.state() !== 'stopped') return null;
-            const expression = expressionAt(model, position);
+            const expression = (await provideEvaluatableExpression(model, position)) ?? expressionAt(model, position);
             if (!expression) return null;
             const context = session.capabilities().supportsEvaluateForHovers ? 'hover' : 'repl';
             const result = await evaluate(expression.text, context, session).catch(() => undefined);
@@ -202,6 +203,14 @@ function registerHover() {
             return { range: expression.range, contents: [{ value: `**${expression.text}**${type}` }, { value: `${fence}\n${result.result}\n${fence}` }] };
         },
     });
+}
+
+/** The stopped frame for the inline values of extension providers. */
+function inlineValueFrame(): InlineValueFrame | undefined {
+    const session = focusedSession();
+    const frame = focusedFrame();
+    if (!session || session.state() !== 'stopped' || !frame?.source?.path) return undefined;
+    return { path: frame.source.path, frameId: frame.id, line: frame.line, column: frame.column, request: (command, args) => session.request(command, args) };
 }
 
 export function registerDebugEditor(): void {
@@ -215,9 +224,11 @@ export function registerDebugEditor(): void {
         attach();
         const disposables = [editor.onDidChangeModel(attach), ...attachGlyphMargin(editor)];
         const disposeFrames = attachStackFrames(editor);
+        const disposeValues = attachInlineValues(editor, inlineValueFrame);
         return () => {
             disposables.forEach((d) => d.dispose());
             disposeFrames();
+            disposeValues();
         };
     });
     registerHover();

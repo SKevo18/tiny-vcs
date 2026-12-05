@@ -6,6 +6,7 @@ import { registerCompletion } from './completion';
 import { registerCodeLens, registerColors, registerLinks, registerSemanticTokens } from './decorations';
 import { registerFolding, registerHover, registerInlayHints, registerSelectionRanges, registerSignatureHelp } from './display';
 import { registerCodeActions, registerFormatting, registerOnTypeFormatting, registerRangeFormatting, registerRename } from './editing';
+import { registerCallHierarchy, registerTypeHierarchy } from './hierarchy';
 import { registerDeclaration, registerDefinition, registerDocumentHighlight, registerDocumentSymbols, registerImplementation, registerLinkedEditing, registerReferences, registerTypeDefinition } from './navigation';
 import { registerMonacoCommands } from './shared';
 
@@ -41,6 +42,8 @@ const FEATURES: Feature[] = [
     { capability: 'codeLensProvider', method: 'textDocument/codeLens', register: (s, l, o, refresh) => registerCodeLens(s, l, o, refresh('codeLens')) },
     { capability: 'documentLinkProvider', method: 'textDocument/documentLink', register: registerLinks },
     { capability: 'colorProvider', method: 'textDocument/documentColor', register: registerColors },
+    { capability: 'callHierarchyProvider', method: 'textDocument/prepareCallHierarchy', register: registerCallHierarchy },
+    { capability: 'typeHierarchyProvider', method: 'textDocument/prepareTypeHierarchy', register: registerTypeHierarchy },
 ];
 
 const registered = new Map<string, monaco.IDisposable>();

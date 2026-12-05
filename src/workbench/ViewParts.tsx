@@ -3,7 +3,8 @@ import { Dynamic } from 'solid-js/web';
 import { keybindingFor } from '../lib/keybindings';
 import { showContextMenu } from './contextmenu';
 import { activeViewIn, layout, setLayout, showView } from './layout';
-import { type SectionDrop, SectionGroupProvider, type SectionView, SectionViewProvider } from './sectiongroup';
+import { type SectionDrop, SectionGroupProvider, type SectionView, SectionViewProvider, storedTopHeight, storeTopHeight } from './sectiongroup';
+import { Sash } from './Sash';
 import { OverflowStrip } from './strip';
 import { Button, Codicon, EmptyState, Toolbar } from './ui';
 import { draggedView, droppedView, hasViewData } from './viewdrag';
@@ -68,45 +69,109 @@ function itemTitle(view: ViewContainer): string {
     return tip ? `${base} - ${tip}` : base;
 }
 
-/** Drop handling between the sections of a container. A view dropped on a section lands before or after it. */
+/** Space between the top area of a container and its first section. */
+const TOP_GAP = 8;
+
+/**
+ * Drop handling between the sections of a container. A view dropped on a section lands before or after it,
+ * and one dropped on the container's top area lands before the first section.
+ */
 function createSectionDrop(container: () => string) {
     const [target, setTarget] = createSignal<{ id: string; side: SectionDrop }>();
-    return (id: string): SectionView['drop'] => ({
-        indicator: () => (target()?.id === id ? target()?.side : undefined),
-        over(event, section) {
-            if (!hasViewData(event) || !canTakeDraggedView(container())) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const rect = section.getBoundingClientRect();
-            setTarget({ id, side: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after' });
+    const accept = (event: DragEvent) => {
+        if (!hasViewData(event) || !canTakeDraggedView(container())) return false;
+        event.preventDefault();
+        event.stopPropagation();
+        return true;
+    };
+    const finish = (event: DragEvent, id: string) => {
+        const dropped = droppedView(event);
+        const current = target();
+        setTarget(undefined);
+        if (!dropped || current?.id !== id) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const ids = visibleViewsIn(container()).map((v) => v.id);
+        moveViewTo(dropped, container(), current.side === 'before' ? id : (ids[ids.indexOf(id) + 1] ?? null));
+    };
+    const first = () => visibleViewsIn(container())[0]?.id;
+    return {
+        forView: (id: string): SectionView['drop'] => ({
+            indicator: () => (target()?.id === id ? target()?.side : undefined),
+            over(event, section) {
+                if (!accept(event)) return;
+                const rect = section.getBoundingClientRect();
+                setTarget({ id, side: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after' });
+            },
+            leave(event, section) {
+                if (!section.contains(event.relatedTarget as Node | null) && target()?.id === id) setTarget(undefined);
+            },
+            drop: (event) => finish(event, id),
+        }),
+        top: {
+            onDragOver(event: DragEvent) {
+                const id = first();
+                if (id !== undefined && accept(event)) setTarget({ id, side: 'before' });
+            },
+            onDragLeave(event: DragEvent) {
+                const area = event.currentTarget as HTMLElement;
+                if (!area.contains(event.relatedTarget as Node | null) && target()?.id === first() && target()?.side === 'before') setTarget(undefined);
+            },
+            onDrop(event: DragEvent) {
+                const id = first();
+                if (id !== undefined) finish(event, id);
+            },
         },
-        leave(event, section) {
-            if (!section.contains(event.relatedTarget as Node | null) && target()?.id === id) setTarget(undefined);
-        },
-        drop(event) {
-            const dropped = droppedView(event);
-            const current = target();
-            setTarget(undefined);
-            if (!dropped || current?.id !== id) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const ids = visibleViewsIn(container()).map((v) => v.id);
-            moveViewTo(dropped, container(), current.side === 'before' ? id : (ids[ids.indexOf(id) + 1] ?? null));
-        },
-    });
+    };
 }
 
+type SectionDrops = ReturnType<typeof createSectionDrop>;
+
 /** The views the user left in `container` and did not hide, each with the view menu and drop handling on its section. */
-function ContainedViews(props: { container: string }) {
-    const dropFor = createSectionDrop(() => props.container);
+function ContainedViews(props: { container: string; drops: SectionDrops }) {
     return (
         <For each={visibleViewsIn(props.container)}>
             {(view) => (
-                <SectionViewProvider view={{ id: view.id, menu: (event) => showContextMenu(event, containedViewMenu(view.id)), drop: dropFor(view.id) }}>
+                <SectionViewProvider view={{ id: view.id, menu: (event) => showContextMenu(event, containedViewMenu(view.id)), drop: props.drops.forView(view.id) }}>
                     <Dynamic component={view.component} />
                 </SectionViewProvider>
             )}
         </For>
+    );
+}
+
+/**
+ * What a container shows above its sections, like the GitHub account or the Run and Debug configuration bar.
+ * The sash below it grows the area, never below the content's own height plus a small gap, and the height
+ * persists per container. Views dropped on the area go before the first section.
+ */
+function TopArea(props: { view: ViewContainer; drops: SectionDrops; onContent: (content: HTMLElement) => void }) {
+    const [filled, setFilled] = createSignal(false);
+    let content!: HTMLDivElement;
+    onMount(() => {
+        const observer = new ResizeObserver(() => setFilled(content.offsetHeight > 0));
+        observer.observe(content);
+        onCleanup(() => observer.disconnect());
+        props.onContent(content);
+    });
+    const natural = () => content.offsetHeight + TOP_GAP;
+    const height = () => storedTopHeight(props.view.id);
+    let start = 0;
+    return (
+        <div class="view-container-top" classList={{ filled: filled() }} style={{ 'min-height': filled() && height() ? `${height()}px` : undefined }} {...props.drops.top}>
+            <div ref={content} class="view-container-top-content">
+                <Dynamic component={props.view.component} />
+            </div>
+            <Show when={filled()}>
+                <Sash
+                    orientation="horizontal"
+                    class="view-container-top-sash"
+                    onStart={() => (start = Math.max(height() ?? 0, natural()))}
+                    onDrag={(delta) => storeTopHeight(props.view.id, Math.round(Math.max(natural(), start + delta)))}
+                    onReset={() => storeTopHeight(props.view.id, undefined)}
+                />
+            </Show>
+        </div>
     );
 }
 
@@ -139,18 +204,27 @@ function NoViews(props: { container: string }) {
  */
 function ViewsBody(props: { view: ViewContainer }) {
     const [empty, setEmpty] = createSignal(false);
+    const drops = createSectionDrop(() => props.view.id);
     let element!: HTMLDivElement;
+    let content: HTMLElement | undefined;
+    const update = () => setEmpty(!element.querySelector(':scope > .view-section') && !content?.querySelector(':scope > .empty-state'));
+    const observer = new MutationObserver(update);
     onMount(() => {
-        const update = () => setEmpty(!element.querySelector(':scope > .view-section, :scope > .empty-state:not(.no-views)'));
-        const observer = new MutationObserver(update);
         observer.observe(element, { childList: true });
         update();
-        onCleanup(() => observer.disconnect());
     });
+    onCleanup(() => observer.disconnect());
     return (
         <div ref={element} class="view-container">
-            <Dynamic component={props.view.component} />
-            <ContainedViews container={props.view.id} />
+            <TopArea
+                view={props.view}
+                drops={drops}
+                onContent={(node) => {
+                    content = node;
+                    observer.observe(node, { childList: true });
+                }}
+            />
+            <ContainedViews container={props.view.id} drops={drops} />
             <Show when={empty()}>
                 <NoViews container={props.view.id} />
             </Show>

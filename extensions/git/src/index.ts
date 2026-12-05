@@ -1,10 +1,21 @@
-import { createEffect, createRoot, on } from 'solid-js';
+import { type Accessor, createEffect, createRoot, on } from 'solid-js';
 import { appendOutput, showOutput } from '@/contrib/output';
 import { registerCommands } from '@/lib/commands';
+import { setting } from '@/lib/settings';
 import { registerSettings } from '@/lib/settings-schema';
 import { workspaceRoot } from '@/workspace';
-import { type GitCommandEvent, onGitCommand } from './api';
-import { activeRepository, closeRepository, discoverRepositories, installRepositoryWatchers, repositories, scanRepositories } from './repository';
+import { type ExecOptions, type ExecResult, type GitCommandEvent, gitRaw, onGitCommand } from './api';
+import { activeRepository, closeRepository, discoverRepositories, installRepositoryWatchers, type Repository, repositories, repositoryFor, scanRepositories } from './repository';
+
+/** What the git extension exports, for window code that must not import extension modules, like the `vscode.git` API shim. */
+export interface GitExtensionApi {
+    repositories: Accessor<Repository[]>;
+    enabled(): boolean;
+    /** Runs git in a repository, logged to the Git output like Tiny VSC's own commands. */
+    exec(repo: string, args: string[], options?: ExecOptions): Promise<ExecResult>;
+    /** Opens the repository at or above `path` and returns its root. */
+    openRepository(path: string): Promise<string | undefined>;
+}
 
 const GIT_CHANNEL = 'Git';
 
@@ -58,7 +69,7 @@ function registerGitCommands(): void {
 }
 
 /** Watches the workspace for repositories. Other git extensions read them through `repository.ts`. */
-export function activate(): void {
+export function activate(): GitExtensionApi {
     registerGitSettings();
     registerGitCommands();
     onGitCommand((event) => appendOutput(GIT_CHANNEL, formatGitCommand(event)));
@@ -70,4 +81,13 @@ export function activate(): void {
             }),
         );
     });
+    return {
+        repositories,
+        enabled: () => setting<boolean>('git.enabled'),
+        exec: gitRaw,
+        openRepository: async (path) => {
+            await scanRepositories();
+            return repositoryFor(path)?.root;
+        },
+    };
 }

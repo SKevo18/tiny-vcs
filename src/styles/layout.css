@@ -154,6 +154,37 @@
     flex: none;
 }
 
+/* The top area above the sections keeps a gap to the first section, and its sash grows it. */
+.view-container-top {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+}
+
+.view-container-top.filled {
+    padding-bottom: 8px;
+}
+
+.view-container-top-content {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+}
+
+.view-container-top-content > .empty-state {
+    flex: none;
+}
+
+.view-container-top-sash {
+    position: absolute;
+    bottom: -3px;
+    left: 0;
+    right: 0;
+    z-index: 3;
+    margin: 0;
+}
+
 /* Dragging a contained view between sections */
 .view-section.drop-before::before,
 .view-section.drop-after::after {

@@ -1,8 +1,9 @@
 //! Authenticated GitHub REST access.
 //!
-//! The token never reaches the frontend. It comes from the `github.token` setting, the
-//! `GH_TOKEN`/`GITHUB_TOKEN` environment variables, or the GitHub CLI (`gh auth token`), in that
-//! order. The frontend sends REST calls through `github.api`.
+//! The token comes from the `github.token` setting, the `GH_TOKEN`/`GITHUB_TOKEN` environment
+//! variables, or the GitHub CLI (`gh auth token`), in that order. The frontend sends REST calls
+//! through `github.api`. Only `github.token` hands the token out, for the `github`
+//! authentication provider that VS Code extensions sign in with. It is never written to disk.
 
 use std::time::Duration;
 
@@ -84,6 +85,16 @@ pub(crate) async fn dispatch(core: &Core, name: &str, p: Value) -> RpcResult {
                 return Err(RpcError::new("unauthenticated", "sign in with `gh auth login` or set github.token"));
             };
             reply(github.request(&method, &path, body, accept.as_deref(), &token).await?)
+        }
+        "token" => {
+            let AuthParams { token, refresh } = if p.is_null() { AuthParams::default() } else { params(p)? };
+            if refresh {
+                *github.token.lock() = None;
+            }
+            match github.resolve_token(token).await {
+                Some((token, source)) => reply(json!({ "token": token, "source": source })),
+                None => reply(Value::Null),
+            }
         }
         "logout" => {
             *github.token.lock() = None;

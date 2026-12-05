@@ -5,6 +5,7 @@ import { evaluateWhen, setContext } from './context';
 import type { Disposer } from './emitter';
 import { DEFAULT_KEYBINDINGS, type KeybindingRule } from './keybindings-defaults';
 import { isMac } from './platform';
+import { nativeTextField } from './textfield';
 
 export type { KeybindingRule } from './keybindings-defaults';
 
@@ -181,7 +182,13 @@ export function keybindingFor(command: string): string | undefined {
 let pending: string | undefined;
 let pendingTimer: ReturnType<typeof setTimeout> | undefined;
 const [pendingChord, setPendingChord] = createSignal<string | undefined>();
+
 export { pendingChord };
+
+/** WKWebView performs these in text fields only through menu items, so the dispatcher does it for them. */
+const TEXT_FIELD_EDITS = new Map(
+    [['mod+a', 'selectAll'], ['mod+z', 'undo'], ['mod+shift+z', 'redo'], ...(isMac ? [] : [['ctrl+y', 'redo']])].map(([key, edit]) => [parseChord(key), edit]),
+);
 
 function clearPending() {
     pending = undefined;
@@ -215,6 +222,12 @@ function handleKeydown(event: KeyboardEvent) {
     } else if (wasPending) {
         event.preventDefault();
         event.stopPropagation();
+    } else {
+        const edit = TEXT_FIELD_EDITS.get(chord);
+        if (!edit || !nativeTextField(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        document.execCommand(edit);
     }
 }
 

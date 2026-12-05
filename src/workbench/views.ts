@@ -20,6 +20,8 @@ export interface SidebarView {
     actions?: ToolbarAction[] | Accessor<ToolbarAction[]>;
     /** Command that focuses this view. Used for the activity tooltip keybinding. */
     command?: string;
+    /** Where the container starts out, the primary side bar unless an extension contributed it to the secondary one. */
+    location?: 'sidebar' | 'auxiliarybar';
 }
 
 export interface PanelView {
@@ -146,7 +148,7 @@ function fromSidebar(view: SidebarView): ViewContainer {
     const actions = view.actions;
     return cached(view, () => ({
         ...view,
-        group: 'sidebar',
+        group: view.location ?? 'sidebar',
         actions: typeof actions === 'function' ? actions : actions && (() => actions),
         hasViews: view.hasViews ?? false,
         custom: false,

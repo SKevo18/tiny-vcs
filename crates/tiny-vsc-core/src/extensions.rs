@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
-use std::io::{Cursor, Read, Seek};
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
@@ -160,8 +160,8 @@ pub(crate) async fn dispatch(core: &Core, name: &str, p: Value) -> RpcResult {
         "openVsxSearch" => reply(open_vsx_search(params(p)?).await?),
         "openVsxDetails" => reply(open_vsx_details(params(p)?).await?),
         "openVsxInstall" => {
-            let bytes = open_vsx_download(params(p)?).await?;
-            reply(blocking(move || install_zip(Cursor::new(bytes), &dir)).await?)
+            let path = open_vsx_download(params(p)?, &dir).await?;
+            reply(blocking(move || install_download(&path, &dir)).await?)
         }
         "vscodeInstalled" => reply(blocking(|| Ok(vscode_installed())).await?),
         "openVsxLatest" => {
@@ -304,6 +304,12 @@ fn unpack<R: Read + Seek>(reader: R, staging: &Path) -> Result<(), RpcError> {
             std::fs::create_dir_all(parent)?;
         }
         std::io::copy(&mut entry, &mut File::create(&target)?)?;
+        // Like VS Code, executables in the archive stay executable, so bundled language servers can start.
+        #[cfg(unix)]
+        if let Some(mode) = entry.unix_mode().filter(|mode| mode & 0o111 != 0) {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode & 0o777))?;
+        }
     }
     Ok(())
 }
@@ -415,13 +421,84 @@ async fn open_vsx_details(p: OpenVsxParams) -> Result<Value, RpcError> {
     Ok(json!({ "metadata": metadata, "readme": readme, "changelog": changelog }))
 }
 
-async fn open_vsx_download(p: OpenVsxParams) -> Result<Vec<u8>, RpcError> {
-    let metadata = get_json(metadata_url(&p)?).await?;
-    let Some(download) = metadata["files"]["download"].as_str() else {
-        return Err(RpcError::new("notFound", format!("{}.{} has no download", p.namespace, p.name)));
+/// The Open VSX target platform of this build, like `darwin-arm64`, as VS Code names it.
+fn target_platform() -> Option<String> {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        "linux" if cfg!(target_env = "musl") => "alpine",
+        "linux" => "linux",
+        _ => return None,
     };
-    let response = CLIENT.get(download).send().await.map_err(|e| http_error(&e))?.error_for_status().map_err(|e| http_error(&e))?;
-    Ok(response.bytes().await.map_err(|e| http_error(&e))?.to_vec())
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        "arm" => "armhf",
+        _ => return None,
+    };
+    Some(format!("{os}-{arch}"))
+}
+
+/// The `.vsix` for this platform. Open VSX's `files.download` is an arbitrary target of a platform-specific
+/// extension, so the `downloads` map is read first, and an extension without a build for this platform fails.
+fn download_url(metadata: &Value, target: Option<&str>) -> Option<String> {
+    let downloads = metadata["downloads"].as_object().filter(|map| !map.is_empty());
+    let Some(downloads) = downloads else {
+        return metadata["files"]["download"].as_str().map(str::to_owned);
+    };
+    target.and_then(|t| downloads.get(t)).or_else(|| downloads.get("universal")).and_then(Value::as_str).map(str::to_owned)
+}
+
+/// How long a `.vsix` download may go without receiving data. Large extensions take longer than the
+/// client's total timeout, so downloads only fail when the connection stalls.
+const DOWNLOAD_IDLE: Duration = Duration::from_secs(60);
+
+static DOWNLOAD_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .user_agent(concat!("tiny-vsc/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(DOWNLOAD_IDLE)
+        .build()
+        .unwrap_or_default()
+});
+
+/// Downloads the `.vsix` for this platform into a hidden file in `dir`, chunk by chunk, and returns its path.
+async fn open_vsx_download(p: OpenVsxParams, dir: &Path) -> Result<PathBuf, RpcError> {
+    use tokio::io::AsyncWriteExt as _;
+    let metadata = get_json(metadata_url(&p)?).await?;
+    let target = target_platform();
+    let Some(download) = download_url(&metadata, target.as_deref()) else {
+        let platform = target.unwrap_or_else(|| "this platform".to_owned());
+        return Err(RpcError::new("notFound", format!("{}.{} has no download for {platform}", p.namespace, p.name)));
+    };
+    let mut response =
+        DOWNLOAD_CLIENT.get(&download).send().await.map_err(|e| http_error(&e))?.error_for_status().map_err(|e| http_error(&e))?;
+    tokio::fs::create_dir_all(dir).await?;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let path = dir.join(format!(".download-{}-{nanos}.vsix", std::process::id()));
+    let written = async {
+        let mut file = tokio::fs::File::create(&path).await?;
+        while let Some(chunk) = response.chunk().await.map_err(|e| http_error(&e))? {
+            file.write_all(&chunk).await?;
+        }
+        file.flush().await?;
+        Ok::<(), RpcError>(())
+    }
+    .await;
+    if let Err(err) = written {
+        // A partial download is useless, and the download error matters more than cleanup.
+        let _ = tokio::fs::remove_file(&path).await;
+        return Err(err);
+    }
+    Ok(path)
+}
+
+/// Installs a downloaded `.vsix` and removes the download, whether or not the install worked.
+fn install_download(path: &Path, dir: &Path) -> Result<Installed, RpcError> {
+    let result = File::open(path).map_err(RpcError::from).and_then(|file| install_zip(std::io::BufReader::new(file), dir));
+    // The download is a temporary file, and the install result matters more than its cleanup.
+    let _ = std::fs::remove_file(path);
+    result
 }
 
 /// The replacement in an Open VSX `replacement` object, whose `url` points at the replacement's Open VSX page.
@@ -536,7 +613,7 @@ async fn control_list() -> Result<ControlList, RpcError> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
+    use std::io::{Cursor, Write};
 
     use zip::write::SimpleFileOptions;
 
@@ -552,6 +629,20 @@ mod tests {
     }
 
     const MANIFEST: &str = r#"{"name":"demo","publisher":"Acme","version":"1.2.0","displayName":"%displayName%","contributes":{"commands":[{"command":"demo.run","title":"%run.title%"}]}}"#;
+
+    #[test]
+    fn picks_the_download_for_this_platform() {
+        let specific = json!({
+            "files": { "download": "alpine" },
+            "downloads": { "alpine-arm64": "alpine", "darwin-arm64": "mac", "linux-x64": "linux" },
+        });
+        assert_eq!(download_url(&specific, Some("darwin-arm64")).as_deref(), Some("mac"));
+        assert_eq!(download_url(&specific, Some("win32-x64")), None);
+        let with_universal = json!({ "files": { "download": "alpine" }, "downloads": { "alpine-arm64": "alpine", "universal": "any" } });
+        assert_eq!(download_url(&with_universal, Some("darwin-arm64")).as_deref(), Some("any"));
+        let universal_only = json!({ "files": { "download": "any" } });
+        assert_eq!(download_url(&universal_only, Some("darwin-arm64")).as_deref(), Some("any"));
+    }
 
     #[test]
     fn installs_vsix_and_skips_entries_outside_extension_folder() {

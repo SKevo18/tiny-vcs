@@ -15,6 +15,17 @@ export interface Transport {
     onMessage(listener: (data: string) => void): void;
 }
 
+/**
+ * Turns an asynchronous send, like one core call per message, into a transport `send` that delivers messages
+ * in order. Each send starts after the previous one settled, and a failed one is reported without stopping the rest.
+ */
+export function orderedSender(send: (data: string) => Promise<unknown>, onError: (err: unknown) => void): (data: string) => void {
+    let sending: Promise<unknown> = Promise.resolve();
+    return (data) => {
+        sending = sending.then(() => send(data)).catch(onError);
+    };
+}
+
 export type Handler = (...params: never[]) => unknown;
 
 export class RemoteError extends Error {

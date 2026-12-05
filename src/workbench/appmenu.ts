@@ -35,6 +35,7 @@ const MENUS: [string, Entry[]][] = [
         [
             ['undo', 'Undo'],
             ['redo', 'Redo'],
+            ['editor.action.selectAll', 'Select All'],
             'separator',
             ['actions.find', 'Find'],
             ['editor.action.startFindReplaceAction', 'Replace'],

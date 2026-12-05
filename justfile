@@ -73,7 +73,7 @@ release version:
     if [ -n "$(git status --porcelain)" ]; then echo "working tree is not clean" >&2; exit 1; fi
     bun scripts/bump-version.ts "$version"
     cargo update --workspace --quiet
-    if command -v git-cliff >/dev/null; then git cliff --tag "v$version" --output CHANGELOG.md; else echo "git-cliff not installed, CHANGELOG.md unchanged"; fi
+    if command -v git-cliff >/dev/null; then git cliff --unreleased --tag "v$version" --prepend CHANGELOG.md; else echo "git-cliff not installed, CHANGELOG.md unchanged"; fi
     git add Cargo.toml Cargo.lock package.json CHANGELOG.md
     git commit --message "chore(release): v$version"
     git tag --annotate "v$version" --message "v$version"

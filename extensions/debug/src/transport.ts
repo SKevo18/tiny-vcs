@@ -1,4 +1,5 @@
 import { call, on } from '@/lib/rpc';
+import type { InlineAdapter } from '@/extensions/host/main/debug';
 import type { DapEvent, DapMessage, DapRequest, DapResponse } from './protocol';
 
 export interface StdioEndpoint {
@@ -17,7 +18,19 @@ export interface TcpEndpoint {
     spawn?: { command: string; args: string[]; cwd: string; env?: Record<string, string> };
 }
 
-export type AdapterEndpoint = StdioEndpoint | TcpEndpoint;
+/** An adapter listening on a Unix domain socket or a Windows named pipe. */
+export interface PipeEndpoint {
+    kind: 'pipe';
+    path: string;
+}
+
+/** An adapter an extension implements in its extension host. */
+export interface InlineEndpoint {
+    kind: 'inline';
+    adapter: InlineAdapter;
+}
+
+export type AdapterEndpoint = StdioEndpoint | TcpEndpoint | PipeEndpoint | InlineEndpoint;
 
 export class DapError extends Error {
     constructor(
@@ -35,11 +48,19 @@ interface Handlers {
     onRequest: (request: DapRequest) => Promise<unknown>;
     onLog: (line: string) => void;
     onExit: (code: number | null) => void;
+    /** Sees every message, `toAdapter` before it goes out and `fromAdapter` before it is handled. */
+    onTrack?: (direction: 'toAdapter' | 'fromAdapter', message: DapMessage) => void;
 }
 
 interface Pending {
     resolve: (body: unknown) => void;
     reject: (err: Error) => void;
+}
+
+/** Moves DAP messages to one adapter, through the core or through an extension host. */
+interface Channel {
+    send(message: DapMessage): Promise<void>;
+    stop(): Promise<void>;
 }
 
 const connections = new Map<number, AdapterConnection>();
@@ -48,9 +69,17 @@ let listening = false;
 function listen() {
     if (listening) return;
     listening = true;
-    on<{ id: number; json: string }>('dap.message', ({ id, json }) => connections.get(id)?.receive(json));
+    on<{ id: number; json: string }>('dap.message', ({ id, json }) => connections.get(id)?.receiveJson(json));
     on<{ id: number; line: string }>('dap.log', ({ id, line }) => connections.get(id)?.handlers.onLog(line));
     on<{ id: number; code: number | null }>('dap.exit', ({ id, code }) => connections.get(id)?.exited(code));
+}
+
+async function openCore(endpoint: Exclude<AdapterEndpoint, InlineEndpoint>): Promise<number> {
+    listen();
+    if (endpoint.kind === 'stdio') return (await call<{ id: number }>('dap.start', { command: endpoint.command, args: endpoint.args, cwd: endpoint.cwd, env: endpoint.env ?? {} })).id;
+    if (endpoint.kind === 'pipe') return (await call<{ id: number }>('dap.connectPipe', { path: endpoint.path })).id;
+    const spawn = endpoint.spawn ? { ...endpoint.spawn, env: endpoint.spawn.env ?? {} } : undefined;
+    return (await call<{ id: number }>('dap.connect', { host: endpoint.host, port: endpoint.port, spawn })).id;
 }
 
 /** One running debug adapter. Sends requests with sequence numbers and routes replies, events and reverse requests. */
@@ -58,22 +87,33 @@ export class AdapterConnection {
     #seq = 1;
     #pending = new Map<number, Pending>();
     #closed = false;
+    #channel: Channel | undefined;
 
-    private constructor(
-        readonly id: number,
-        readonly handlers: Handlers,
-    ) {}
+    private constructor(readonly handlers: Handlers) {}
 
     static async open(endpoint: AdapterEndpoint, handlers: Handlers): Promise<AdapterConnection> {
-        listen();
-        const { id } =
-            endpoint.kind === 'stdio'
-                ? await call<{ id: number }>('dap.start', { command: endpoint.command, args: endpoint.args, cwd: endpoint.cwd, env: endpoint.env ?? {} })
-                : await call<{ id: number }>('dap.connect', { host: endpoint.host, port: endpoint.port, spawn: endpoint.spawn ? { ...endpoint.spawn, env: endpoint.spawn.env ?? {} } : undefined });
-        const connection = new AdapterConnection(id, handlers);
+        const connection = new AdapterConnection(handlers);
+        if (endpoint.kind === 'inline') {
+            const { adapter } = endpoint;
+            adapter.onMessage((message) => connection.receive(message as DapMessage));
+            adapter.onClose(() => connection.exited(null));
+            connection.#channel = {
+                send: async (message) => adapter.send(message),
+                stop: async () => adapter.dispose(),
+            };
+            return connection;
+        }
+        const id = await openCore(endpoint);
+        connection.#channel = {
+            send: async (message) => void (await call('dap.send', { id, json: JSON.stringify(message) })),
+            stop: async () => void (await call('dap.stop', { id })),
+        };
         connections.set(id, connection);
+        connection.#forget = () => connections.delete(id);
         return connection;
     }
+
+    #forget: () => void = () => undefined;
 
     get closed(): boolean {
         return this.#closed;
@@ -92,10 +132,11 @@ export class AdapterConnection {
     }
 
     async #write(message: DapMessage): Promise<void> {
-        await call('dap.send', { id: this.id, json: JSON.stringify(message) });
+        this.handlers.onTrack?.('toAdapter', message);
+        await this.#channel?.send(message);
     }
 
-    receive(json: string): void {
+    receiveJson(json: string): void {
         let message: DapMessage;
         try {
             message = JSON.parse(json) as DapMessage;
@@ -103,6 +144,12 @@ export class AdapterConnection {
             this.handlers.onLog(`Malformed message from the debug adapter: ${json.slice(0, 200)}`);
             return;
         }
+        this.receive(message);
+    }
+
+    receive(message: DapMessage): void {
+        if (this.#closed) return;
+        this.handlers.onTrack?.('fromAdapter', message);
         if (message.type === 'response') this.#settle(message);
         else if (message.type === 'event') this.handlers.onEvent(message);
         else void this.#answer(message);
@@ -132,7 +179,7 @@ export class AdapterConnection {
     exited(code: number | null): void {
         if (this.#closed) return;
         this.#closed = true;
-        connections.delete(this.id);
+        this.#forget();
         for (const pending of this.#pending.values()) pending.reject(new DapError('The debug adapter exited.', 'exit'));
         this.#pending.clear();
         this.handlers.onExit(code);
@@ -140,7 +187,7 @@ export class AdapterConnection {
 
     async stop(): Promise<void> {
         if (this.#closed) return;
-        await call('dap.stop', { id: this.id });
+        await this.#channel?.stop();
         this.exited(null);
     }
 }

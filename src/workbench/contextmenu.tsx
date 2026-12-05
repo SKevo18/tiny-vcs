@@ -21,6 +21,8 @@ interface OpenMenu {
     x: number;
     y: number;
     items: MenuItem[];
+    /** Element focused when the menu opened. Commands run after focus is back there, so Select All finds its text field. */
+    returnFocus?: HTMLElement;
 }
 
 const [menu, setMenu] = createSignal<OpenMenu | undefined>();
@@ -35,10 +37,11 @@ export function showContextMenu(event: MouseEvent, items: MenuItem[]): void {
 /** Opens a menu at a fixed position, like below a menu bar button. */
 export function showMenuAt(x: number, y: number, items: MenuItem[]): void {
     const cleaned = items.filter((item, i, all) => !item.separator || (i > 0 && i < all.length - 1 && !all[i - 1].separator));
-    setMenu({ x, y, items: cleaned });
+    const focused = document.activeElement;
+    setMenu({ x, y, items: cleaned, returnFocus: focused instanceof HTMLElement && focused !== document.body ? focused : undefined });
 }
 
-function MenuList(props: { items: MenuItem[]; x: number; y: number; onDone: () => void }) {
+function MenuList(props: { items: MenuItem[]; x: number; y: number; onDone: (restoreFocus: boolean) => void }) {
     let element!: HTMLDivElement;
     const [position, setPosition] = createSignal({ x: props.x, y: props.y });
     const [submenu, setSubmenu] = createSignal<{ items: MenuItem[]; x: number; y: number } | undefined>();
@@ -59,7 +62,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; onDone: () =
                 style={{ left: `${position().x}px`, top: `${position().y}px` }}
                 onContextMenu={(e) => e.preventDefault()}
                 onKeyDown={(e) => {
-                    if (e.key === 'Escape') props.onDone();
+                    if (e.key === 'Escape') props.onDone(true);
                 }}
             >
                 <For each={props.items}>
@@ -83,7 +86,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; onDone: () =
                                         return;
                                     }
                                     if (item.disabled) return;
-                                    props.onDone();
+                                    props.onDone(true);
                                     void item.run?.();
                                 }}
                             >
@@ -111,16 +114,21 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; onDone: () =
 }
 
 export function ContextMenuHost() {
-    const close = () => setMenu(undefined);
+    const close = (restoreFocus = false) => {
+        const target = restoreFocus ? menu()?.returnFocus : undefined;
+        setMenu(undefined);
+        if (target?.isConnected) target.focus();
+    };
     onMount(() => {
         const onPointer = (e: MouseEvent) => {
             if (!(e.target as Element).closest('.context-menu')) close();
         };
+        const onBlur = () => close();
         window.addEventListener('mousedown', onPointer, true);
-        window.addEventListener('blur', close);
+        window.addEventListener('blur', onBlur);
         onCleanup(() => {
             window.removeEventListener('mousedown', onPointer, true);
-            window.removeEventListener('blur', close);
+            window.removeEventListener('blur', onBlur);
         });
     });
     return <Show when={menu()} keyed>{(open) => <MenuList items={open.items} x={open.x} y={open.y} onDone={close} />}</Show>;

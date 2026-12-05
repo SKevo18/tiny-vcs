@@ -1,5 +1,5 @@
 import type { Command } from './commands';
-import { type MarkdownString, ThemeIcon } from './types';
+import { type MarkdownString, type ThemeColor, ThemeIcon } from './types';
 import type { Uri } from './uri';
 
 export enum TreeItemCollapsibleState {
@@ -230,3 +230,124 @@ export interface QuickInputButton {
 }
 
 export const QuickInputButtons: { readonly Back: QuickInputButton } = Object.freeze({ Back: { iconPath: new ThemeIcon('arrow-left'), tooltip: 'Back' } });
+
+/** Marks telemetry data an extension vouches for. Tiny VSC sends no telemetry, so it only unwraps it into the local log. */
+export class TelemetryTrustedValue<T = unknown> {
+    readonly value: T;
+
+    constructor(value: T) {
+        this.value = value;
+    }
+}
+
+export class FileDecoration {
+    badge?: string;
+    tooltip?: string;
+    color?: ThemeColor;
+    propagate?: boolean;
+
+    constructor(badge?: string, tooltip?: string, color?: ThemeColor) {
+        this.badge = badge;
+        this.tooltip = tooltip;
+        this.color = color;
+    }
+
+    static validate(decoration: FileDecoration): boolean {
+        if (decoration.badge && [...decoration.badge].length > 2) throw new Error('The badge must have at most two characters');
+        return true;
+    }
+}
+
+export class TabInputText {
+    constructor(readonly uri: Uri) {}
+}
+
+export class TabInputTextDiff {
+    constructor(
+        readonly original: Uri,
+        readonly modified: Uri,
+    ) {}
+}
+
+export class TabInputCustom {
+    constructor(
+        readonly uri: Uri,
+        readonly viewType: string,
+    ) {}
+}
+
+export class TabInputWebview {
+    constructor(readonly viewType: string) {}
+}
+
+export class TabInputNotebook {
+    constructor(
+        readonly uri: Uri,
+        readonly notebookType: string,
+    ) {}
+}
+
+export class TabInputNotebookDiff {
+    constructor(
+        readonly original: Uri,
+        readonly modified: Uri,
+        readonly notebookType: string,
+    ) {}
+}
+
+export class TabInputTerminal {}
+
+export enum InputBoxValidationSeverity {
+    Info = 1,
+    Warning = 2,
+    Error = 3,
+}
+
+export enum QuickInputButtonLocation {
+    Title = 1,
+    Inline = 2,
+    Input = 3,
+}
+
+export enum TerminalExitReason {
+    Unknown = 0,
+    Shutdown = 1,
+    Process = 2,
+    User = 3,
+    Extension = 4,
+}
+
+export enum TerminalShellExecutionCommandLineConfidence {
+    Low = 0,
+    Medium = 1,
+    High = 2,
+}
+
+export class TerminalLink {
+    startIndex: number;
+    length: number;
+    tooltip?: string;
+
+    constructor(startIndex: number, length: number, tooltip?: string) {
+        this.startIndex = startIndex;
+        this.length = length;
+        this.tooltip = tooltip;
+    }
+}
+
+export class TerminalProfile {
+    constructor(readonly options: object) {}
+}
+
+export enum PortAutoForwardAction {
+    Notify = 1,
+    OpenBrowser = 2,
+    OpenPreview = 3,
+    Silent = 4,
+    Ignore = 5,
+    OpenBrowserOnce = 6,
+}
+
+export class PortAttributes {
+    constructor(readonly autoForwardAction: PortAutoForwardAction) {}
+}

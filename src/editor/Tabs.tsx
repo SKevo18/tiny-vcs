@@ -18,7 +18,8 @@ function tabLabels(inputs: EditorInput[]): Map<string, string | undefined> {
     for (const input of inputs) {
         const path = inputPath(input);
         const duplicate = (byTitle.get(inputTitle(input))?.length ?? 0) > 1;
-        out.set(input.id, duplicate && path ? basename(dirname(path)) : input.kind === 'diff' ? input.description : undefined);
+        const collision = path ? basename(dirname(path)) : input.kind === 'virtual' ? input.description : undefined;
+        out.set(input.id, duplicate && collision ? collision : input.kind === 'diff' ? input.description : undefined);
     }
     return out;
 }
@@ -56,7 +57,7 @@ function Tab(props: { group: EditorGroup; input: EditorInput; index: number; des
         <div
             class="tab"
             classList={{ active: active(), preview: preview(), dirty: dirty(), 'drop-target': dropTarget() }}
-            title={inputPath(props.input) ?? inputTitle(props.input)}
+            title={inputPath(props.input) ?? (props.input.kind === 'virtual' ? props.input.uri : props.input.kind === 'webview' && props.input.resource ? props.input.resource : inputTitle(props.input))}
             draggable={true}
             onDragStart={(e) => e.dataTransfer?.setData(TAB_MIME, JSON.stringify({ groupId: props.group.id, inputId: props.input.id }))}
             onDragOver={(e) => {
@@ -84,7 +85,14 @@ function Tab(props: { group: EditorGroup; input: EditorInput; index: number; des
             }}
             onContextMenu={(e) => tabMenu(e, props.group, props.input, props.index)}
         >
-            <Show when={props.input.kind === 'page' ? props.input : undefined} fallback={<FileIcon name={basename(inputPath(props.input) ?? inputTitle(props.input))} />}>
+            <Show when={props.input.kind === 'webview' ? props.input : undefined}>
+                {(webview) => (
+                    <Show when={webview().icon} fallback={<Codicon name="preview" class="tab-icon" />}>
+                        {(icon) => <img class="tab-icon tab-image-icon" src={document.body.classList.contains('vs') ? icon().light : icon().dark} alt="" />}
+                    </Show>
+                )}
+            </Show>
+            <Show when={props.input.kind === 'page' ? props.input : undefined} fallback={props.input.kind === 'webview' ? null : <FileIcon name={props.input.kind === 'virtual' ? props.input.name : basename(inputPath(props.input) ?? inputTitle(props.input))} />}>
                 {(page) => <Codicon name={page().icon ?? 'preview'} class="tab-icon" />}
             </Show>
             <span class="tab-label">{inputTitle(props.input)}</span>

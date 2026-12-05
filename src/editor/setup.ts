@@ -1,6 +1,8 @@
 import * as monaco from 'monaco-editor';
-import { registerCommandFallback } from '../lib/commands';
+import { executeCommand, registerCommandFallback } from '../lib/commands';
+import { evaluateWhen } from '../lib/context';
 import { settingsJsonSchema } from '../lib/settings-schema';
+import { nativeTextField } from '../lib/textfield';
 import { activeCodeEditor } from './editors';
 
 const KEYBINDINGS_SCHEMA = {
@@ -47,11 +49,14 @@ export function configureMonaco(): void {
         defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
     }
     registerCommandFallback((id, args) => {
-        const editor = activeCodeEditor();
-        if (!editor) {
-            if (id === 'undo' || id === 'redo') return document.execCommand(id);
-            return false;
+        const edit = NATIVE_EDITS[id];
+        if (edit && nativeTextField(document.activeElement)) return document.execCommand(edit);
+        if (id === 'editor.action.selectAll' && evaluateWhen('terminalFocus')) {
+            void executeCommand('workbench.action.terminal.selectAll');
+            return true;
         }
+        const editor = monaco.editor.getEditors().find((candidate) => candidate.hasTextFocus()) ?? activeCodeEditor();
+        if (!editor) return false;
         const action = editor.getAction(id);
         if (action) void action.run(args[0]);
         else editor.trigger('keybinding', id, args[0] ?? null);
@@ -59,3 +64,6 @@ export function configureMonaco(): void {
         return true;
     });
 }
+
+/** Menu commands that a focused text field runs itself, like the Edit menu's Undo and Select All. */
+const NATIVE_EDITS: Readonly<Record<string, string>> = { undo: 'undo', redo: 'redo', 'editor.action.selectAll': 'selectAll' };

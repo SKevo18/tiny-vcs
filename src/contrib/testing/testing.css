@@ -1,0 +1,101 @@
+.testing-view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.testing-state {
+    flex-shrink: 0;
+}
+
+.testing-description {
+    margin-left: 6px;
+    opacity: 0.7;
+    font-size: 0.92em;
+}
+
+.testing-error {
+    color: var(--vscode-errorForeground);
+    opacity: 1;
+}
+
+.testing-duration {
+    flex-shrink: 0;
+    color: var(--vscode-descriptionForeground);
+    font-size: 0.92em;
+}
+
+.testing-inline {
+    display: none;
+}
+
+.testing-row:hover .testing-inline,
+.testing-row.selected .testing-inline {
+    display: flex;
+}
+
+.testing-row:hover .testing-duration,
+.testing-row.selected .testing-duration {
+    display: none;
+}
+
+.testing-message {
+    color: var(--vscode-errorForeground);
+}
+
+.testing-message .tree-label {
+    text-overflow: ellipsis;
+}
+
+.testing-tree {
+    flex: 1 1 auto;
+}
+
+.testing-coverage {
+    flex: 0 1 auto;
+    max-height: 40%;
+    overflow: auto;
+    border-top: 1px solid var(--vscode-sideBarSectionHeader-border, var(--vscode-panel-border));
+    padding-bottom: 4px;
+}
+
+.testing-coverage-title {
+    padding: 4px 12px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--vscode-sideBarSectionHeader-foreground, var(--vscode-foreground));
+}
+
+.testing-coverage-row {
+    padding-left: 12px;
+}
+
+.testing-coverage-bar {
+    flex: 0 0 48px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--vscode-testing-coveCountBadgeBackground, rgba(128, 128, 128, 0.35));
+    overflow: hidden;
+}
+
+.testing-coverage-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.coverage-covered,
+.coverage-missed {
+    margin-left: 3px;
+    width: 3px !important;
+}
+
+.coverage-covered {
+    background: var(--vscode-testing-coveredGutterBackground, rgba(115, 201, 145, 0.75));
+}
+
+.coverage-missed {
+    background: var(--vscode-testing-uncoveredGutterBackground, rgba(241, 76, 76, 0.75));
+}
