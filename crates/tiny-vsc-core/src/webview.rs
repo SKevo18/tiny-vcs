@@ -175,8 +175,11 @@ fn mime_type(path: &Path) -> &'static str {
 mod tests {
     use super::*;
 
+    /// The URL form of `path`, like the window builds it. Windows canonical paths drop their `\\?\` prefix and use `/`.
     fn encoded(path: &Path) -> String {
-        path.to_string_lossy().trim_start_matches('/').replace(' ', "%20")
+        let text = path.to_string_lossy();
+        let text = text.strip_prefix(r"\\?\").unwrap_or(&text).replace('\\', "/");
+        text.trim_start_matches('/').replace(' ', "%20")
     }
 
     #[test]
