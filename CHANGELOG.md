@@ -3,6 +3,16 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.2] - 2026-12-05
+
+### Features
+
+- **workbench**: The top of the first section and the bottom of the last one can be dragged in every view container, like the borders between sections
+
+### Bug fixes
+
+- **scm**: The empty commit message box keeps its bottom padding when the placeholder wraps, and extension source control inputs grow with their text
+
 ## [0.1.1] - 2026-12-05
 
 ### Features
