@@ -116,14 +116,19 @@ async function branchRef(repo: Repository, remote: RemoteTarget): Promise<LinkRe
     return { ref: { kind: 'branch', name: branch.head }, notes: [`${branch.head} isn't on ${remote.name} yet, so the link opens after you push it.`] };
 }
 
-/** Warnings about the file itself, when it is not committed or its lines may differ from the commit. */
+/** Warnings about the file itself, when the branch doesn't have it yet or its lines may differ from the branch. */
 function fileNotes(target: CopyTarget): string[] {
     if (target.folder) return [];
     const name = basename(target.rel);
     const file = target.repo.status()?.files.find((f) => f.path === target.rel);
-    if (file?.untracked) return [`${name} isn't committed yet, so the link opens after you commit and push it.`];
+    if (file?.untracked || file?.index === 'A') return [`${name} isn't committed yet, so the link opens after you commit and push it.`];
     const changed = (file && (file.index !== '.' || file.worktree !== '.')) || allDocuments().some((d) => d.path === target.path && d.dirty());
     return target.editor && changed ? [`${name} has changes that aren't committed, so the lines may not match.`] : [];
+}
+
+/** True when the commit has the file or folder. A commit never changes, so a link pinned to it never shows a path it lacks. */
+async function inCommit(repo: Repository, sha: string, rel: string): Promise<boolean> {
+    return rel === '' || (await gitRaw(repo.root, ['cat-file', '-e', `${sha}:${rel}`])).code === 0;
 }
 
 async function copyLink(url: string, notes: string[]): Promise<void> {
@@ -138,6 +143,10 @@ async function copyFileUrl(arg: unknown, folder: unknown, at: 'commit' | 'branch
     const sha = at === 'commit' ? await headSha(target.repo) : undefined;
     const link = at === 'commit' ? sha && (await commitRef(target.repo, remote, sha)) : await branchRef(target.repo, remote);
     if (!link) return;
+    if (link.ref.kind === 'commit' && !(await inCommit(target.repo, link.ref.name, target.rel))) {
+        notify.info(`${basename(target.rel)} isn't part of commit ${shortSha(link.ref.name)}, so a link to that commit can't show it. Commit it first.`);
+        return;
+    }
     const url = fileUrl(remote.web, link.ref, target.rel, { folder: target.folder, range: target.editor?.range });
     await copyLink(url, [...link.notes, ...fileNotes(target)]);
 }
