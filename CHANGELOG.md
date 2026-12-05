@@ -3,6 +3,16 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.5] - 2026-12-05
+
+### Features
+
+- **editor**: The new `editor.undoHistorySize` setting caps the undo steps kept per file. It defaults to 1000, and 0 keeps every step
+
+### Bug fixes
+
+- **workbench**: Keyboard shortcuts follow the keyboard layout for letters, like VS Code. On QWERTZ keyboards Cmd+Z undid nothing because it was read as Cmd+Y, and Cmd+Shift+Z opened the Debug Console. `[KeyY]` bindings still name the physical key
+
 ## [0.1.4] - 2026-12-05
 
 ### Bug fixes
