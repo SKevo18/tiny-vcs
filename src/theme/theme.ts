@@ -158,6 +158,9 @@ const REGISTRY: Record<string, [string, string]> = {
     'terminal.ansiBrightWhite': ['#E5E5E5', '#A5A5A5'],
     'terminalCursor.foreground': ['#FFFFFF', '#000000'],
     'terminal.selectionBackground': ['#264F78', '#ADD6FF'],
+    'terminalCommandDecoration.successBackground': ['#1B81A8', '#2090D3'],
+    'terminalCommandDecoration.errorBackground': ['#F14C4C', '#E51400'],
+    'editorOverviewRuler.border': ['#7F7F7F4D', '#7F7F7F4D'],
 };
 
 /** One `tokenColors` rule of a TextMate theme. */

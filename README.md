@@ -53,7 +53,7 @@ Tiny VSC pairs a Rust core with the Monaco editor in a [Tauri](https://tauri.app
 
 **Workbench**
 
-- Integrated terminal (xterm.js on a native PTY) with splits, find, links and a task runner for justfiles, package.json scripts, Makefiles, Cargo, Go and `.vscode/tasks.json`
+- Integrated terminal (xterm.js on a native PTY) with splits, find, links, shell integration that marks each command's exit code in the scrollbar, and a task runner for justfiles, package.json scripts, Makefiles, Cargo, Go and `.vscode/tasks.json`
 - Settings and keyboard shortcuts editors, JSONC settings files with user and workspace layers, `when` clauses and chords. Default keys follow VS Code, with IntelliJ extras on free keys
 - Views can be hidden or reordered and move between the side bars and the panel. Sections resize, and the panel docks on any side
 - Built for macOS first. Linux and Windows builds draw their own title bar with a menu bar.

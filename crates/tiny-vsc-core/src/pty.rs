@@ -50,6 +50,9 @@ struct SpawnParams {
     args: Option<Vec<String>>,
     #[serde(default)]
     env: HashMap<String, String>,
+    /// Starts zsh and bash with the startup files that mark prompts and exit codes.
+    #[serde(default)]
+    shell_integration: bool,
 }
 
 #[derive(Deserialize)]
@@ -114,9 +117,15 @@ fn spawn(core: &Core, p: SpawnParams) -> Result<u32, RpcError> {
         .filter(|s| !s.is_empty())
         .or_else(|| if cfg!(windows) { None } else { env.get("SHELL").cloned() })
         .unwrap_or_else(|| crate::env::default_shell().to_owned());
-    let mut cmd = CommandBuilder::new(&shell);
     let args = p.args.unwrap_or_else(|| if cfg!(target_os = "macos") { vec!["-l".to_owned()] } else { Vec::new() });
-    cmd.args(&args);
+    let injection = if p.shell_integration {
+        let user_zdotdir = p.env.get("ZDOTDIR").or_else(|| env.get("ZDOTDIR")).map(String::as_str);
+        crate::shell_integration::inject(&core.inner.paths.data_dir.join("shell-integration"), &shell, &args, user_zdotdir)
+    } else {
+        None
+    };
+    let mut cmd = CommandBuilder::new(&shell);
+    cmd.args(injection.as_ref().map_or(&args, |injection| &injection.args));
     let cwd = p.cwd.filter(|c| c.is_dir()).or_else(dirs::home_dir);
     if let Some(cwd) = cwd {
         cmd.cwd(cwd);
@@ -132,6 +141,10 @@ fn spawn(core: &Core, p: SpawnParams) -> Result<u32, RpcError> {
         cmd.env("LANG", "en_US.UTF-8");
     }
     for (key, value) in &p.env {
+        cmd.env(key, value);
+    }
+    // Last, since the integration hands the user's own ZDOTDIR on to zsh itself.
+    for (key, value) in injection.into_iter().flat_map(|injection| injection.env) {
         cmd.env(key, value);
     }
     let mut child = pair.slave.spawn_command(cmd).map_err(|e| RpcError::failed(format!("cannot start {shell}: {e}")))?;

@@ -94,6 +94,7 @@ export const SETTINGS: Record<string, SettingSchema> = {
     'terminal.integrated.fontSize': s('number', 12, 'Terminal font size.'),
     'terminal.integrated.lineHeight': s('number', 1, 'Terminal line height multiplier.'),
     'terminal.integrated.scrollback': s('number', 10000, 'Lines kept in the terminal buffer.'),
+    'terminal.integrated.shellIntegration.enabled': s('boolean', true, 'Start zsh and bash with startup files that report each prompt and exit code, which mark the commands in the overview ruler.'),
     'terminal.integrated.cursorBlinking': s('boolean', false, 'Blink the terminal cursor.'),
     'terminal.integrated.cursorStyle': s('string', 'block', 'Terminal cursor style.', ['block', 'underline', 'line']),
     'terminal.integrated.defaultProfile.osx': s('string', '', 'Shell for new terminals on macOS. Empty uses $SHELL.'),

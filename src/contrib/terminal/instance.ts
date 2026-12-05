@@ -10,6 +10,7 @@ import { setContext } from '../../lib/context';
 import { errorMessage } from '../../lib/format';
 import { call, on } from '../../lib/rpc';
 import { setting } from '../../lib/settings';
+import { CommandMarks } from './commandMarks';
 import { terminalOptions } from './config';
 import { FileLinkProvider } from './links';
 
@@ -79,6 +80,7 @@ export class TerminalInstance {
     #setExited: (exited: boolean) => void;
     #hooks: TerminalHooks;
     #fit = new FitAddon();
+    readonly #marks: CommandMarks;
     #ptyId: number | undefined;
     #started = false;
     #disposed = false;
@@ -102,6 +104,7 @@ export class TerminalInstance {
         [this.weight, this.setWeight] = createSignal(1);
         this.host.className = 'terminal-host';
         this.term = new Terminal({ ...terminalOptions(), allowProposedApi: true });
+        this.#marks = new CommandMarks(this.term);
         this.#loadAddons();
         this.#listen();
     }
@@ -173,7 +176,8 @@ export class TerminalInstance {
         const { cols, rows } = this.term;
         try {
             const { shell, args, env, cwd } = this.launch;
-            const { id } = await call<{ id: number }>('pty.spawn', { cwd, cols, rows, shell, args, env });
+            const shellIntegration = setting<boolean>('terminal.integrated.shellIntegration.enabled');
+            const { id } = await call<{ id: number }>('pty.spawn', { cwd, cols, rows, shell, args, env, shellIntegration });
             this.#ptyId = id;
             if (this.#disposed) {
                 void this.#kill();
@@ -329,6 +333,7 @@ export class TerminalInstance {
 
     applyOptions(options: ITerminalOptions): void {
         this.term.options = this.exited() ? { ...options, cursorBlink: false } : options;
+        this.#marks.recolor();
         this.scheduleFit();
     }
 

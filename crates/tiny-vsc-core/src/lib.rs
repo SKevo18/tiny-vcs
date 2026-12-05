@@ -28,6 +28,7 @@ pub mod proc;
 pub mod pty;
 pub mod rpc;
 pub mod search;
+mod shell_integration;
 pub mod store;
 pub mod watch;
 pub mod webview;

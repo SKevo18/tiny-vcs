@@ -36,6 +36,7 @@ export function xtermTheme(): ITheme {
         scrollbarSliderBackground: cssColor(style, 'scrollbarSlider.background'),
         scrollbarSliderHoverBackground: cssColor(style, 'scrollbarSlider.hoverBackground'),
         scrollbarSliderActiveBackground: cssColor(style, 'scrollbarSlider.activeBackground'),
+        overviewRulerBorder: cssColor(style, 'editorOverviewRuler.border'),
     };
     for (const [normal, bright, name] of ANSI) {
         theme[normal] = cssColor(style, `terminal.ansi${name}`);
@@ -70,6 +71,8 @@ export function terminalOptions(): ITerminalOptions {
         macOptionClickForcesSelection: true,
         rightClickSelectsWord: appInfo().platform === 'macos',
         theme: xtermTheme(),
+        // Command marks and find matches show here, also while the buffer fits without scrolling.
+        overviewRuler: { width: 10, showTopBorder: true },
     };
 }
 
