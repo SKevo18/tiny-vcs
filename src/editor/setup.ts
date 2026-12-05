@@ -4,6 +4,7 @@ import { evaluateWhen } from '../lib/context';
 import { settingsJsonSchema } from '../lib/settings-schema';
 import { nativeTextField } from '../lib/textfield';
 import { activeCodeEditor } from './editors';
+import { installUndoHistoryLimit } from './undoHistory';
 
 const KEYBINDINGS_SCHEMA = {
     type: 'array',
@@ -48,6 +49,7 @@ export function configureMonaco(): void {
         // Syntax errors stay on, and a language server adds real type checking when installed.
         defaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
     }
+    installUndoHistoryLimit();
     registerCommandFallback((id, args) => {
         const edit = NATIVE_EDITS[id];
         if (edit && nativeTextField(document.activeElement)) return document.execCommand(edit);

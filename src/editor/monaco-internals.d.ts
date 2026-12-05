@@ -1,4 +1,4 @@
-// Monaco's public API has no way to fill its context submenus, so Tiny VSC uses these two internal modules.
+// Monaco's public API cannot fill its context submenus or limit undo history, so Tiny VSC uses these internal modules.
 
 declare module 'monaco-editor/platform/contextkey/common/contextkey.js' {
     /** A parsed `when` clause. */
@@ -28,5 +28,37 @@ declare module 'monaco-editor/platform/actions/common/actions.js' {
 
     export const MenuRegistry: {
         appendMenuItem(id: MenuId, item: IMenuItem): IDisposable;
+    };
+}
+
+declare module 'monaco-editor/platform/undoRedo/common/undoRedo.js' {
+    import type { Uri } from 'monaco-editor';
+
+    /** Names a service, typed by the service it names. */
+    export interface ServiceIdentifier<T> {
+        readonly service?: T;
+    }
+
+    /** The undo steps of one file. Monaco keeps these private, so every field may change between versions. */
+    export interface ResourceEditStack {
+        _past: { readonly type: number }[];
+        locked: boolean;
+        versionId: number;
+    }
+
+    export interface UndoRedoService {
+        getUriComparisonKey(resource: Uri): string;
+        /** Private in Monaco, so it may go away. */
+        readonly _editStacks?: Map<string, ResourceEditStack>;
+    }
+
+    export const IUndoRedoService: ServiceIdentifier<UndoRedoService>;
+}
+
+declare module 'monaco-editor/editor/standalone/browser/standaloneServices.js' {
+    import type { ServiceIdentifier } from 'monaco-editor/platform/undoRedo/common/undoRedo.js';
+
+    export const StandaloneServices: {
+        get<T>(id: ServiceIdentifier<T>): T;
     };
 }

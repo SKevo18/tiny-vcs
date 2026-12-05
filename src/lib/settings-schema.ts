@@ -47,6 +47,7 @@ export const SETTINGS: Record<string, SettingSchema> = {
     'editor.inlayHints.enabled': s('string', 'on', 'Inlay hints.', ['on', 'off', 'onUnlessPressed', 'offUnlessPressed']),
     'editor.linkedEditing': s('boolean', false, 'Rename matching HTML tags together.'),
     'editor.scrollBeyondLastLine': s('boolean', true, 'Scroll past the last line.'),
+    'editor.undoHistorySize': s('number', 1000, 'Most undo steps kept per file. Typing adds about one step per word. 0 keeps every step.'),
     'editor.mouseWheelZoom': s('boolean', false, 'Zoom with Cmd/Ctrl and the mouse wheel.'),
     'editor.semanticHighlighting.enabled': s('boolean', true, 'Use semantic tokens from language servers.'),
     'editor.codeLens': s('boolean', true, 'Show code lenses.'),
