@@ -615,7 +615,8 @@ pub fn run() {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "tiny_vsc_app=info,tiny_vsc_core=info".into()),
         )
         .init();
-    let initial_folder = std::env::args().nth(1).filter(|a| !a.starts_with('-'));
+    let initial_path =
+        std::env::args().nth(1).filter(|a| !a.starts_with('-')).map(|a| std::path::absolute(&a).unwrap_or_else(|_| PathBuf::from(a)));
     let context = tauri::generate_context!();
     // Before the window state plugin reads its file from the folder.
     tiny_vsc_core::paths::adopt_previous_config_dir(&context.config().identifier, &[PREVIOUS_IDENTIFIER]);
