@@ -11,8 +11,9 @@ import { type MenuItem, showContextMenu } from '../../workbench/contextmenu';
 import { decorationFor } from '../../workbench/decorations';
 import { Button, Codicon, EmptyState, FileIcon, ViewSection } from '../../workbench/ui';
 import { type ContainedView, registerSidebarView, registerView } from '../../workbench/views';
+import { acceptFiles, carriesFiles, droppedPaths, nativeFileDrag, startFileDrag } from '../../workbench/externalFiles';
 import { workspace } from '../../workspace';
-import { clipboard, commitEdit, compareSource, editing, focused, moveInto, selection, setEditing, setFocused, setSelection, startCreate, startRename } from './actions';
+import { clipboard, commitEdit, compareSource, dropInto, editing, focused, moveInto, selection, setEditing, setFocused, setSelection, startCreate, startRename } from './actions';
 import { allCollapsed, collapseAll, ensureRoot, expandAll, loadChildren, type Row, revealPath, setExpanded, type TreeNode, tree, visibleRows } from './model';
 
 export type ExplorerSection = Omit<ContainedView, 'container'>;
@@ -104,6 +105,34 @@ function RowIcon(props: { file?: string; expanded?: boolean }) {
     );
 }
 
+/** Starts dragging explorer entries. On macOS they leave as real files, which other apps take, and come back as a file drop. */
+function startEntryDrag(event: DragEvent, path: string): void {
+    const paths = selection().includes(path) ? selection() : [path];
+    if (nativeFileDrag) {
+        event.preventDefault();
+        startFileDrag(paths);
+        return;
+    }
+    event.dataTransfer?.setData(FILES_MIME, JSON.stringify(paths));
+    event.dataTransfer?.setData('text/plain', paths.join('\n'));
+}
+
+/** Takes a drag over a folder when it holds explorer entries or files from outside. */
+function acceptEntries(event: DragEvent): boolean {
+    if (acceptFiles(event)) return true;
+    if (!event.dataTransfer?.types.includes(FILES_MIME)) return false;
+    event.preventDefault();
+    return true;
+}
+
+/** Moves explorer entries dropped on a folder, or puts files dropped from outside into it. */
+function dropOnFolder(event: DragEvent, folder: string): void {
+    event.preventDefault();
+    const data = event.dataTransfer?.getData(FILES_MIME);
+    if (data) void moveInto(JSON.parse(data) as string[], folder);
+    else if (carriesFiles(event)) void droppedPaths(event).then((paths) => dropInto(paths, folder));
+}
+
 function TreeRow(props: { row: DisplayRow; onSelect: (path: string, event: MouseEvent) => void }) {
     const indent = () => setting<number>('workbench.tree.indent');
     if ('edit' in props.row) {
@@ -128,23 +157,13 @@ function TreeRow(props: { row: DisplayRow; onSelect: (path: string, event: Mouse
             style={{ 'padding-left': `${row.depth * indent() + 8}px` }}
             title={[node.path, decoration()?.tooltip, ...entryIndicators(node).map((i) => i.title)].filter(Boolean).join('\n')}
             draggable={!renaming()}
-            onDragStart={(e) => {
-                const paths = selection().includes(node.path) ? selection() : [node.path];
-                e.dataTransfer?.setData(FILES_MIME, JSON.stringify(paths));
-                e.dataTransfer?.setData('text/plain', paths.join('\n'));
-            }}
-            onDragOver={(e) => {
-                if (!e.dataTransfer?.types.includes(FILES_MIME)) return;
-                e.preventDefault();
-                e.currentTarget.classList.add('drop-target');
-            }}
+            onDragStart={(e) => startEntryDrag(e, node.path)}
+            onDragOver={(e) => acceptEntries(e) && e.currentTarget.classList.add('drop-target')}
             onDragLeave={(e) => e.currentTarget.classList.remove('drop-target')}
             onDrop={(e) => {
-                e.preventDefault();
                 e.stopPropagation();
                 e.currentTarget.classList.remove('drop-target');
-                const data = e.dataTransfer?.getData(FILES_MIME);
-                if (data) void moveInto(JSON.parse(data) as string[], isDir ? node.path : node.path.slice(0, node.path.length - node.name.length - 1));
+                dropOnFolder(e, isDir ? node.path : node.path.slice(0, node.path.length - node.name.length - 1));
             }}
             onClick={(e) => props.onSelect(node.path, e)}
             onDblClick={() => {
@@ -284,11 +303,8 @@ function FileTree(props: { root: string }) {
                     rowMenu(e, props.root, true);
                 }
             }}
-            onDragOver={(e) => e.dataTransfer?.types.includes(FILES_MIME) && e.preventDefault()}
-            onDrop={(e) => {
-                const data = e.dataTransfer?.getData(FILES_MIME);
-                if (data) void moveInto(JSON.parse(data) as string[], props.root);
-            }}
+            onDragOver={(e) => acceptEntries(e)}
+            onDrop={(e) => dropOnFolder(e, props.root)}
             onClick={(e) => {
                 if (e.target === e.currentTarget) setSelection([]);
             }}

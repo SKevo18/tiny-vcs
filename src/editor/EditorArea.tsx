@@ -12,6 +12,7 @@ import { pageComponent } from './pages';
 import { TAB_MIME, TabBar } from './Tabs';
 import { webviewEditorComponent } from './webviewEditors';
 import { Breadcrumbs } from './Breadcrumbs';
+import { acceptFiles, carriesFiles, droppedPaths, openDropped } from '../workbench/externalFiles';
 
 export const FILES_MIME = 'application/x-tiny-vsc-files';
 
@@ -69,6 +70,36 @@ function onDropFiles(event: DragEvent, group: EditorGroup) {
     }
     const files = event.dataTransfer?.getData(FILES_MIME);
     if (files) for (const path of JSON.parse(files) as string[]) void openFile(path, { groupId: group.id });
+    else if (carriesFiles(event)) void droppedPaths(event).then((paths) => openDropped(paths, group.id));
+}
+
+/**
+ * Makes a group's content take dropped tabs, explorer entries and files from outside. It listens in the capture
+ * phase, ahead of Monaco, which would otherwise insert a dropped file as text.
+ */
+function dropTarget(element: HTMLElement, group: () => EditorGroup, setDropping: (on: boolean) => void): void {
+    const takes = (event: DragEvent) => acceptFiles(event) || Boolean(event.dataTransfer?.types.some((t) => t === TAB_MIME || t === FILES_MIME));
+    element.addEventListener(
+        'dragover',
+        (event) => {
+            if (!takes(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setDropping(true);
+        },
+        true,
+    );
+    element.addEventListener(
+        'drop',
+        (event) => {
+            if (!takes(event)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setDropping(false);
+            onDropFiles(event, group());
+        },
+        true,
+    );
 }
 
 function EditorGroupView(props: { group: EditorGroup }) {
@@ -92,17 +123,8 @@ function EditorGroupView(props: { group: EditorGroup }) {
             <div
                 class="editor-content"
                 classList={{ dropping: dropping() }}
-                onDragOver={(e) => {
-                    if (!e.dataTransfer?.types.some((t) => t === TAB_MIME || t === FILES_MIME)) return;
-                    e.preventDefault();
-                    setDropping(true);
-                }}
+                ref={(element) => dropTarget(element, () => props.group, setDropping)}
                 onDragLeave={() => setDropping(false)}
-                onDrop={(e) => {
-                    e.preventDefault();
-                    setDropping(false);
-                    onDropFiles(e, props.group);
-                }}
             >
                 <CodeEditor groupId={props.group.id} input={fileInput()} visible={Boolean(fileInput())} />
                 <For each={others()}>{(input) => <NonTextInput input={input} group={props.group} visible={props.group.activeId === input.id} />}</For>

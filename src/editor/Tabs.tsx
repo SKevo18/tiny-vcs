@@ -7,6 +7,7 @@ import { menuActions, menuItems, resourceContext } from '../lib/menus';
 import { basename, dirname, relative } from '../lib/paths';
 import { type MenuItem, showContextMenu } from '../workbench/contextmenu';
 import { Codicon, FileIcon, Toolbar } from '../workbench/ui';
+import { acceptFiles, carriesFiles, droppedPaths, openDropped } from '../workbench/externalFiles';
 import { workspaceRoot } from '../workspace';
 import { getDocument } from './documents';
 import { activateInput, closeEditor, closeEditors, type EditorGroup, type EditorInput, inputPath, inputTitle, moveEditor, pinEditor, splitGroup } from './editors';
@@ -149,8 +150,13 @@ export function TabBar(props: { group: EditorGroup }) {
                 onDblClick={(e) => {
                     if (e.target === e.currentTarget) void executeCommand('workbench.action.files.newUntitledFile');
                 }}
-                onDragOver={(e) => e.dataTransfer?.types.includes(TAB_MIME) && e.preventDefault()}
+                onDragOver={(e) => acceptFiles(e) || (e.dataTransfer?.types.includes(TAB_MIME) && e.preventDefault())}
                 onDrop={(e) => {
+                    if (carriesFiles(e)) {
+                        e.preventDefault();
+                        void droppedPaths(e).then((paths) => openDropped(paths, props.group.id));
+                        return;
+                    }
                     const data = e.dataTransfer?.getData(TAB_MIME);
                     if (!data) return;
                     const { groupId, inputId } = JSON.parse(data) as { groupId: number; inputId: string };

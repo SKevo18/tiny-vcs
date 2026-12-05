@@ -698,9 +698,10 @@ async function restoreTabs(key: string, untitled: Map<string, string>): Promise<
  * Restores the editors and untitled files of a workspace, or of an empty window when `workspaceRoot`
  * is undefined. Untitled backups come back when no open window owns them, which covers a quit or a
  * crash, a reload, and a window that switched folders. The first window of a run also adopts the
- * backups an empty window left behind, so text typed there is not stranded.
+ * backups an empty window left behind, so text typed there is not stranded. A new window that opens files from
+ * outside, like Finder's Open With, leaves its earlier tabs closed.
  */
-export async function restoreSession(workspaceRoot: string | undefined, firstWindow: boolean): Promise<void> {
+export async function restoreSession(workspaceRoot: string | undefined, firstWindow: boolean, openingFiles: boolean): Promise<void> {
     const freshWindow = sessionStorage.getItem(WINDOW_ID_KEY) === null;
     if (freshWindow) sessionStorage.setItem(WINDOW_ID_KEY, crypto.randomUUID());
     owner = { run: appInfo().runId, window: sessionStorage.getItem(WINDOW_ID_KEY) ?? '' };
@@ -715,7 +716,8 @@ export async function restoreSession(workspaceRoot: string | undefined, firstWin
         sources.push(await restoreBackups(`untitled:${EMPTY_WINDOW_SCOPE}`, (b) => b.run !== run));
     }
     const own = sources[0];
-    await restoreTabs(`editors:${scope}`, new Map(own.claimed.map((b, i) => [b.path, own.restored[i]])));
+    // A new window opened for files shows only them and the untitled text it adopts, like VS Code.
+    if (!(freshWindow && openingFiles)) await restoreTabs(`editors:${scope}`, new Map(own.claimed.map((b, i) => [b.path, own.restored[i]])));
     const open = new Set(untitledInputs());
     for (const path of sources.flatMap((s) => s.restored)) {
         if (!open.has(path)) await openEditor(fileInput(path), { preserveFocus: true });

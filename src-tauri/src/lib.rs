@@ -1,8 +1,9 @@
 //! Desktop shell. Creates windows, the native menu, and forwards RPC calls to the core.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -14,6 +15,42 @@ use tiny_vsc_core::{AppPaths, Core, EventSink, RpcError};
 static WINDOWS: AtomicU32 = AtomicU32::new(0);
 /// Set while a quit asks every window to close. A window whose user cancels clears it again.
 static QUITTING: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "macos")]
+mod native_drag;
+
+/// Other platforms keep WebKit's own drag handling, which tells the page no paths and drags no files out.
+#[cfg(not(target_os = "macos"))]
+mod native_drag {
+    pub fn dropped_paths(_app: &tauri::AppHandle) -> Vec<String> {
+        Vec::new()
+    }
+
+    pub fn start_drag(_window: &tauri::WebviewWindow, _paths: Vec<String>, _image: Vec<u8>, _scale: f64) -> Result<(), String> {
+        Err("dragging files out of a window needs macOS".to_owned())
+    }
+}
+
+/// Where the paths go that the system asks the app to open, like files from Finder's Open With.
+struct Opening {
+    /// Paths that arrive before the first window. It opens them instead of the last folder. `None` once it exists.
+    launch: Mutex<Option<Vec<PathBuf>>>,
+    /// Files each window has yet to open, by window label.
+    pending: Mutex<HashMap<String, Vec<String>>>,
+    /// The folder of each window, by window label.
+    roots: Mutex<HashMap<String, String>>,
+}
+
+impl Opening {
+    fn new() -> Self {
+        Self { launch: Mutex::new(Some(Vec::new())), pending: Mutex::default(), roots: Mutex::default() }
+    }
+}
+
+/// Locks `mutex`, also after a panic elsewhere, since every value behind these locks stays valid.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 struct TauriSink(AppHandle);
 
@@ -34,7 +71,35 @@ async fn rpc(core: tauri::State<'_, Core>, method: String, params: Value) -> Res
 
 #[tauri::command]
 fn open_window(app: AppHandle, folder: Option<String>) -> Result<(), String> {
-    create_window(&app, folder).map_err(|e| e.to_string())
+    create_window(&app, folder, Vec::new()).map_err(|e| e.to_string())
+}
+
+/// The files this window should open, asked for by the system or by a file link.
+#[tauri::command]
+fn take_open_files(window: tauri::WebviewWindow, opening: tauri::State<'_, Opening>) -> Vec<String> {
+    locked(&opening.pending).remove(window.label()).unwrap_or_default()
+}
+
+/// Records the folder of the window, so files from that folder open in it.
+#[tauri::command]
+fn set_window_root(window: tauri::WebviewWindow, opening: tauri::State<'_, Opening>, root: Option<String>) {
+    let mut roots = locked(&opening.roots);
+    match root {
+        Some(root) => roots.insert(window.label().to_owned(), root),
+        None => roots.remove(window.label()),
+    };
+}
+
+/// Paths of the files in the drag that just dropped on the page, which WebKit hands over without their paths.
+#[tauri::command]
+fn dropped_paths(app: AppHandle) -> Vec<String> {
+    native_drag::dropped_paths(&app)
+}
+
+/// Drags files out of the window, so they drop in other apps or back into the explorer.
+#[tauri::command]
+fn start_drag(window: tauri::WebviewWindow, paths: Vec<String>, image: Vec<u8>, scale: f64) -> Result<(), String> {
+    native_drag::start_drag(&window, paths, image, scale)
 }
 
 /// One entry of the native Open Recent submenu.
@@ -141,16 +206,37 @@ fn request_quit(app: &AppHandle) {
     }
 }
 
-fn create_window(app: &AppHandle, folder: Option<String>) -> tauri::Result<()> {
+fn create_window(app: &AppHandle, folder: Option<String>, files: Vec<String>) -> tauri::Result<()> {
     let n = WINDOWS.fetch_add(1, Ordering::SeqCst);
     let label = if n == 0 { "main".to_owned() } else { format!("window-{n}") };
-    let init = json!({ "folder": folder });
+    let opening = app.state::<Opening>();
+    if let Some(folder) = &folder {
+        locked(&opening.roots).insert(label.clone(), folder.clone());
+    }
+    let open_files = !files.is_empty();
+    if open_files {
+        locked(&opening.pending).insert(label.clone(), files);
+    }
+    let init = json!({ "folder": folder, "openFiles": open_files });
+    let handle = app.clone();
+    let window_label = label.clone();
     let builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title("Tiny VSC")
         .inner_size(1440.0, 900.0)
         .min_inner_size(640.0, 400.0)
         .background_color(saved_background(app))
         .disable_drag_drop_handler()
+        // A file dropped where the page takes no drops, like an extension webview, or a file link would load in
+        // place of the app. The file opens in an editor instead. Frames on other schemes keep loading.
+        .on_navigation(move |url| {
+            if url.scheme() != "file" {
+                return true;
+            }
+            if let Ok(path) = url.to_file_path() {
+                open_in_window(&handle, &window_label, vec![path]);
+            }
+            false
+        })
         .initialization_script(format!("window.__TINY_VSC_INIT__ = {init};"));
     #[cfg(target_os = "macos")]
     let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
@@ -159,6 +245,80 @@ fn create_window(app: &AppHandle, folder: Option<String>) -> tauri::Result<()> {
     let builder = builder.decorations(false);
     builder.build()?;
     Ok(())
+}
+
+/// Picks the window whose folder holds the file, the innermost one when folders nest.
+fn window_for_file<'a>(roots: impl Iterator<Item = (&'a str, &'a str)>, file: &Path) -> Option<&'a str> {
+    roots.filter(|(_, root)| file.starts_with(root)).max_by_key(|(_, root)| root.len()).map(|(label, _)| label)
+}
+
+/// Opens paths the system asked for, like VS Code. A file opens in the window whose folder holds it, else in the
+/// focused window, else in a new window without a folder. A folder opens in a new window. Before the first window
+/// exists, the paths wait for it.
+fn open_paths(app: &AppHandle, paths: Vec<PathBuf>) {
+    let opening = app.state::<Opening>();
+    if let Some(launch) = locked(&opening.launch).as_mut() {
+        launch.extend(paths);
+        return;
+    }
+    let (folders, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.is_dir());
+    for folder in folders {
+        log_window_error(create_window(app, Some(folder.display().to_string()), Vec::new()));
+    }
+    let windows = app.webview_windows();
+    let focused = focused_window(app).map(|window| window.label().to_owned());
+    let mut targets: HashMap<String, Vec<String>> = HashMap::new();
+    let mut homeless = Vec::new();
+    for file in files {
+        let label = {
+            let roots = locked(&opening.roots);
+            let open = roots.iter().filter(|(label, _)| windows.contains_key(*label)).map(|(label, root)| (label.as_str(), root.as_str()));
+            window_for_file(open, &file).map(str::to_owned).or_else(|| focused.clone())
+        };
+        match label {
+            Some(label) => targets.entry(label).or_default().push(file.display().to_string()),
+            None => homeless.push(file.display().to_string()),
+        }
+    }
+    for (label, files) in targets {
+        deliver_files(app, &label, files);
+    }
+    if !homeless.is_empty() {
+        log_window_error(create_window(app, None, homeless));
+    }
+}
+
+/// Opens paths in one window. Folders get a window of their own.
+fn open_in_window(app: &AppHandle, label: &str, paths: Vec<PathBuf>) {
+    let (folders, files): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| path.is_dir());
+    for folder in folders {
+        log_window_error(create_window(app, Some(folder.display().to_string()), Vec::new()));
+    }
+    if !files.is_empty() {
+        deliver_files(app, label, files.iter().map(|file| file.display().to_string()).collect());
+    }
+}
+
+/// Queues files for a window and brings it forward. The window takes them once it can show them, so a window that
+/// is still starting gets them too.
+fn deliver_files(app: &AppHandle, label: &str, files: Vec<String>) {
+    locked(&app.state::<Opening>().pending).entry(label.to_owned()).or_default().extend(files);
+    let Some(window) = app.get_webview_window(label) else { return };
+    if let Err(err) = window.emit_to(label, "open-files", ()) {
+        // The window takes its files when it starts, and a window that is closing needs none.
+        tracing::debug!("cannot tell {label} about files to open: {err}");
+    }
+    if let Err(err) = window.unminimize().and_then(|()| window.set_focus()) {
+        // The files still open, only the window stays where it is.
+        tracing::debug!("cannot bring {label} forward: {err}");
+    }
+}
+
+fn log_window_error(result: tauri::Result<()>) {
+    if let Err(err) = result {
+        // There may be no window to show an error in, so the log is the only place for it.
+        tracing::error!("cannot open a window: {err}");
+    }
 }
 
 /// One native menu entry. `Cmd` items carry the id of the frontend command they run.
@@ -410,20 +570,14 @@ fn open_recent(app: &AppHandle, (kind, path): (&'static str, String)) {
             }
         }
         None if kind == "folder" => {
-            if let Err(err) = create_window(app, Some(path)) {
-                // There is no window to show an error in, so the log is the only place for it.
-                tracing::error!("cannot open a window: {err}");
-            }
+            log_window_error(create_window(app, Some(path), Vec::new()));
         }
         None => {}
     }
 }
 
 fn open_or_log(app: &AppHandle) {
-    if let Err(err) = create_window(app, None) {
-        // There is no window to show an error in, so the log is the only place for it.
-        tracing::error!("cannot open a window: {err}");
-    }
+    log_window_error(create_window(app, None, Vec::new()));
 }
 
 /// Serves webview HTML and files at `tiny-vsc-webview://localhost/<id>/...`, or `http://tiny-vsc-webview.localhost/<id>/...`
@@ -466,6 +620,7 @@ pub fn run() {
     // Before the window state plugin reads its file from the folder.
     tiny_vsc_core::paths::adopt_previous_config_dir(&context.config().identifier, &[PREVIOUS_IDENTIFIER]);
     let app = tauri::Builder::default()
+        .manage(Opening::new())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -478,7 +633,11 @@ pub fn run() {
             cancel_quit,
             close_ends_session,
             set_recent_menu,
-            set_window_background
+            set_window_background,
+            take_open_files,
+            set_window_root,
+            dropped_paths,
+            start_drag
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -489,7 +648,14 @@ pub fn run() {
                 app.set_menu(build_menu(&handle, &RecentMenu::default())?)?;
                 app.on_menu_event(|app, event| on_menu(app, event.id().as_ref()));
             }
-            create_window(&handle, initial_folder.clone())?;
+            // Files from Finder's Open With arrive before this, so the first window opens them instead of the last folder.
+            let mut launch = locked(&handle.state::<Opening>().launch).take().unwrap_or_default();
+            launch.extend(initial_path);
+            if launch.is_empty() {
+                create_window(&handle, None, Vec::new())?;
+            } else {
+                open_paths(&handle, launch);
+            }
             Ok(())
         })
         .build(context)
@@ -501,7 +667,24 @@ pub fn run() {
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { has_visible_windows: false, .. } => open_or_log(app),
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => open_paths(app, urls.iter().filter_map(|url| url.to_file_path().ok()).collect()),
         RunEvent::Exit => app.state::<Core>().shutdown(),
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_open_in_the_innermost_window_whose_folder_holds_them() {
+        let roots = [("outer", "/p/proj"), ("inner", "/p/proj/sub"), ("sibling", "/p/project2")];
+        let pick = |file: &str| window_for_file(roots.iter().copied(), Path::new(file));
+        assert_eq!(pick("/p/proj/sub/main.rs"), Some("inner"));
+        assert_eq!(pick("/p/proj/README.md"), Some("outer"));
+        assert_eq!(pick("/p/project2/x.rs"), Some("sibling"));
+        assert_eq!(pick("/p/projects/x.rs"), None);
+    }
 }

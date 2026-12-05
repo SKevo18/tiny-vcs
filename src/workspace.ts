@@ -22,7 +22,7 @@ export function workspaceRoot(): string | undefined {
 
 declare global {
     interface Window {
-        __TINY_VSC_INIT__?: { folder?: string | null };
+        __TINY_VSC_INIT__?: { folder?: string | null; openFiles?: boolean };
     }
 }
 
@@ -42,13 +42,21 @@ export function isMainWindow(): boolean {
     return !isTauri || getCurrentWebviewWindow().label === 'main';
 }
 
-/** Picks the folder for this window. A folder chosen earlier in the window wins, then the launch argument, then the last one used. */
+/** Whether the shell opened this window for files, like files from Finder's Open With, which then open on their own. */
+export function openedForFiles(): boolean {
+    return window.__TINY_VSC_INIT__?.openFiles === true;
+}
+
+/**
+ * Picks the folder for this window. A folder chosen earlier in the window wins, then the launch argument, then the
+ * last one used. A window opened for files has no folder.
+ */
 export async function initialFolder(): Promise<string | null> {
     const chosen = sessionStorage.getItem(FOLDER_KEY);
     if (chosen !== null) return chosen || null;
     const launch = window.__TINY_VSC_INIT__?.folder;
     if (launch) return launch;
-    return isMainWindow() ? loadState<string | null>('lastWorkspace', null) : null;
+    return isMainWindow() && !openedForFiles() ? loadState<string | null>('lastWorkspace', null) : null;
 }
 
 export async function openWorkspace(path: string): Promise<void> {

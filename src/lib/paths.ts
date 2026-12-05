@@ -73,3 +73,17 @@ export function pathFromUri(uri: string): string {
     const decoded = decodeURIComponent(uri.replace(/^file:\/\//, ''));
     return /^\/[A-Za-z]:/.test(decoded) ? decoded.slice(1).replaceAll('/', '\\') : decoded;
 }
+
+/** The file paths in a `text/uri-list`, which some platforms and apps put on file drags. */
+export function filePathsFromUriList(list: string): string[] {
+    return list.split(/\r?\n/).flatMap((line) => {
+        const text = line.trim();
+        if (!text.startsWith('file://')) return [];
+        try {
+            return [pathFromUri(text)];
+        } catch {
+            // A line with a broken escape names no file, and the other lines still count.
+            return [];
+        }
+    });
+}

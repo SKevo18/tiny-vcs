@@ -175,6 +175,22 @@ export async function moveInto(paths: string[], folder: string): Promise<void> {
     }
 }
 
+/** Puts dropped files in a folder. Entries of the open folder move like a drag in the explorer, others are copied in. */
+export async function dropInto(paths: string[], folder: string): Promise<void> {
+    const root = workspaceRoot();
+    const own = paths.filter((path) => root !== undefined && relative(root, path) !== undefined);
+    const outside = paths.filter((path) => !own.includes(path));
+    await moveInto(own, folder);
+    for (const path of outside) {
+        try {
+            await call('fs.copy', { from: path, to: await uniqueTarget(folder, basename(path)) });
+        } catch (err) {
+            notify.error(`Failed to copy '${basename(path)}': ${errorMessage(err)}`);
+        }
+    }
+    if (outside.length > 0) await loadChildren(folder);
+}
+
 export function registerExplorerCommands(): void {
     const commands: Command[] = [
         { id: 'explorer.newFile', title: 'New File...', category: 'File', icon: 'new-file', run: () => startCreate('newFile') },

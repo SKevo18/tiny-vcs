@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { basename, dirname, extname, fileUri, join, pathFromUri, relative, resolve, tildify } from './paths';
+import { basename, dirname, extname, filePathsFromUriList, fileUri, join, pathFromUri, relative, resolve, tildify } from './paths';
 
 describe('paths', () => {
     test('basename and dirname handle both separators', () => {
@@ -34,5 +34,10 @@ describe('paths', () => {
     test('tildify shortens the home directory', () => {
         expect(tildify('/Users/me/code', '/Users/me')).toBe('~/code');
         expect(tildify('/Users/meow/code', '/Users/me')).toBe('/Users/meow/code');
+    });
+
+    test('a dropped URI list yields its file paths and skips comments, other schemes and broken lines', () => {
+        const list = ['# from Finder', 'file:///Users/me/My%20Notes/todo.md', 'https://example.com/a.txt', 'file:///tmp/100%', 'file:///C:/x/y.ts', ''].join('\r\n');
+        expect(filePathsFromUriList(list)).toEqual(['/Users/me/My Notes/todo.md', 'C:\\x\\y.ts']);
     });
 });

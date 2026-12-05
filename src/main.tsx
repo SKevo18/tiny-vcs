@@ -38,9 +38,10 @@ import { registerExplorerCommands } from './views/explorer/actions';
 import { registerExplorer } from './views/explorer/Explorer';
 import { loadLayout } from './workbench/layout';
 import { notify } from './workbench/notifications';
+import { acceptOpenRequests, installDropGuard } from './workbench/externalFiles';
 import { installLifecycle } from './workbench/lifecycle';
 import { Workbench } from './workbench/Workbench';
-import { initialFolder, isMainWindow, openWorkspace, reindexWorkspace, workspaceRoot } from './workspace';
+import { initialFolder, isMainWindow, openedForFiles, openWorkspace, reindexWorkspace, workspaceRoot } from './workspace';
 
 function registerCore() {
     setCommandErrorReporter((err, command) => notify.error(`${errorMessage(err)}`, { source: command }));
@@ -82,6 +83,7 @@ function watchSettings() {
 
 async function boot() {
     mark('scripts');
+    installDropGuard();
     installIconFont();
     await loadAppInfo();
     await loadUserConfig();
@@ -120,7 +122,8 @@ async function boot() {
     if (!app) throw new Error('missing #app element');
     render(() => <Workbench />, app);
     mark('render');
-    await restoreSession(root ?? undefined, isMainWindow());
+    await restoreSession(root ?? undefined, isMainWindow(), openedForFiles());
+    acceptOpenRequests(root ?? undefined);
     mark('editors');
     if (root) await loadRecentFiles(root);
     saveState('perf.lastBoot', finishStartup());

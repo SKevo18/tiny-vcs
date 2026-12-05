@@ -18,6 +18,7 @@ Tiny VSC pairs a Rust core with the Monaco editor in a [Tauri](https://tauri.app
 
 - Monaco editor with TextMate grammars (Shiki) for 200+ languages, VS Code Dark+ and Light+ themes and the Seti file icons
 - Tabs with preview mode, split editor groups, drag & drop between groups, MRU switching, back/forward navigation, session restore, hot exit for untitled files
+- Open With from Finder opens a file on its own, like VS Code. Files dragged in from Finder open in editors or copy into the Explorer, and Explorer files drag out to other apps on macOS
 - Auto save, format on save with external formatters (Prettier, Black, Ruff, gofumpt, rustfmt, php-cs-fixer and more), Emmet, markdownlint with quick fixes
 - Local history of every save, with diffs and revert
 
