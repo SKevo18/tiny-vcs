@@ -23,12 +23,12 @@ pub fn shell_env() -> &'static HashMap<String, String> {
 }
 
 fn resolve() -> HashMap<String, String> {
-    let mut env: HashMap<String, String> = std::env::vars().collect();
+    let env = std::env::vars();
     #[cfg(unix)]
     if let Some(login) = login_shell_env() {
-        env.extend(login);
+        return env.chain(login).collect();
     }
-    env
+    env.collect()
 }
 
 #[cfg(unix)]

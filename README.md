@@ -71,12 +71,12 @@ Download the latest build for your platform from the [releases page](../../relea
 | --- | --- |
 | macOS 14+ (Apple Silicon and Intel) | `.dmg`, `.app.tar.gz` |
 | Linux x64 and arm64 | `.AppImage`, `.deb`, `.rpm` |
-| Windows 10+ x64 | `.msi`, `-setup.exe` |
+| Windows 10+ x64 | `-setup.exe` |
 
 The macOS builds are not notarized yet. After moving Tiny VSC to Applications, clear the quarantine flag once:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Tiny VSC.app
+xattr -dr com.apple.quarantine "/Applications/Tiny VSC.app"
 ```
 
 Language servers and formatters are not bundled. Tiny VSC finds them on your `PATH` (using your login shell environment) and tells you how to install a missing one when you open a file that needs it.

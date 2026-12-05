@@ -31,7 +31,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["app", "dmg", "deb", "rpm", "appimage", "nsis"],
     "category": "DeveloperTool",
     "shortDescription": "A fast, git-first code editor",
     "longDescription": "Tiny VSC is a fast, cross-platform code editor with built-in git, gitflow and GitHub flow tooling, fuzzy file search, a command palette and language server support.",
