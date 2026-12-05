@@ -1,7 +1,8 @@
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { writeText, readText } from '@tauri-apps/plugin-clipboard-manager';
+import { readText } from '@tauri-apps/plugin-clipboard-manager';
 import { createSignal } from 'solid-js';
 import { clearOutput, showOutput } from '../../../contrib/output';
+import { copyToClipboard } from '../../../lib/clipboard';
 import { call, isTauri } from '../../../lib/rpc';
 import { showDialog } from '../../../workbench/dialog';
 import { notify, withProgress } from '../../../workbench/notifications';
@@ -224,7 +225,7 @@ function installMisc(connection: HostConnection) {
     connection.rpc.handle('$outputShow', (name: string) => showOutput(name));
     connection.rpc.handle('$showFileDialog', fileDialog);
     connection.rpc.handle('$clipboardRead', () => (isTauri ? readText() : navigator.clipboard.readText()));
-    connection.rpc.handle('$clipboardWrite', (text: string) => (isTauri ? writeText(text) : navigator.clipboard.writeText(text)));
+    connection.rpc.handle('$clipboardWrite', (text: string) => copyToClipboard(text));
     connection.rpc.handle('$openExternal', async (target: string) => {
         await call('fs.openExternal', { target });
         return true;

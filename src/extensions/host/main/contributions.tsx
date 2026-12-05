@@ -1,5 +1,6 @@
 import type * as monaco from 'monaco-editor';
 import { registerEditorContribution } from '../../../editor/contributions';
+import { registerEditorCopyAs } from '../../../editor/editorMenus';
 import { getCommand, registerCommand } from '../../../lib/commands';
 import { type Disposer, DisposerBag } from '../../../lib/emitter';
 import { registerMenuItems, registerSubmenu, type MenuEntry } from '../../../lib/menus';
@@ -88,12 +89,24 @@ function editorContextMenu(entries: MenuEntry[]): Disposer {
     });
 }
 
+/** `editor/context/copy` entries go to the Copy As submenu of Monaco's context menu. */
+function editorCopyAsMenu(entries: MenuEntry[]): Disposer {
+    const bag = new DisposerBag();
+    for (const entry of entries) {
+        if (!entry.command) continue;
+        const [group, order] = (entry.group ?? 'extensions').split('@');
+        bag.add(registerEditorCopyAs({ command: entry.command, title: getCommand(entry.command)?.title ?? entry.command, group: `9_${group}`, order: Number(order ?? 0) || 0, when: monacoWhen(entry.when) }));
+    }
+    return bag.dispose;
+}
+
 function applyMenus(_extension: ExtensionDescription, value: unknown): Disposer | undefined {
     if (!value || typeof value !== 'object') return undefined;
     const bag = new DisposerBag();
     for (const [menuId, entries] of Object.entries(value as Record<string, MenuEntry[]>)) {
         if (menuId === 'commandPalette') continue;
         if (menuId === 'editor/context') bag.add(editorContextMenu(list<MenuEntry>(entries)));
+        if (menuId === 'editor/context/copy') bag.add(editorCopyAsMenu(list<MenuEntry>(entries)));
         bag.add(registerMenuItems(menuId, list<MenuEntry>(entries)));
     }
     return bag.dispose;

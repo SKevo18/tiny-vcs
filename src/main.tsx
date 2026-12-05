@@ -8,6 +8,7 @@ import { installAutoSaveOnBlur } from './editor/documents';
 import { restoreSession } from './editor/editors';
 import { applyColorTheme, initHighlighting } from './editor/highlight';
 import { registerLanguages } from './editor/languages';
+import { registerEditorMenus } from './editor/editorMenus';
 import { configureMonaco } from './editor/setup';
 import { installEmmet } from './editor/emmet';
 import { registerEditorStatusItems } from './editor/statusItems';
@@ -47,6 +48,7 @@ function registerCore() {
     registerExplorerCommands();
     registerQuickAccessProviders();
     registerEditorStatusItems();
+    registerEditorMenus();
     registerExplorer();
     registerOutput();
     registerSearch();

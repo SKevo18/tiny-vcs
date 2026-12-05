@@ -28,8 +28,10 @@ function rowMenu(event: MouseEvent, path: string, isDir: boolean) {
     if (!selection().includes(path)) setSelection([path]);
     setFocused(path);
     const k = keybindingFor;
-    const contributed = menuItems('explorer/context', resourceContext(path, isDir), [monaco.Uri.file(path), selection().map((p) => monaco.Uri.file(p))]);
+    const context = resourceContext(path, isDir);
+    const contributed = menuItems('explorer/context', context, [monaco.Uri.file(path), selection().map((p) => monaco.Uri.file(p))]);
     const extensionItems: MenuItem[] = contributed.length > 0 ? [{ separator: true }, ...contributed] : [];
+    const copyAs = menuItems('explorer/context/copy', context, [path, isDir]);
     showContextMenu(event, [
         { label: 'New File...', run: () => startCreate('newFile') },
         { label: 'New Folder...', run: () => startCreate('newFolder') },
@@ -49,6 +51,7 @@ function rowMenu(event: MouseEvent, path: string, isDir: boolean) {
         { separator: true },
         { label: 'Copy Path', run: () => executeCommand('copyFilePath', path) },
         { label: 'Copy Relative Path', run: () => executeCommand('copyRelativeFilePath', path) },
+        ...(copyAs.length > 0 ? [{ label: 'Copy As', submenu: copyAs }] : []),
         { separator: true },
         { label: 'Open Timeline (Git History)', disabled: isDir, run: () => executeCommand('git.fileHistory', path) },
         { label: 'Show Local History', disabled: isDir, run: () => executeCommand('localHistory.show', path) },

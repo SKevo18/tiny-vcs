@@ -102,10 +102,19 @@ export function hasSecondaryEntries(menuId: string, context: Readonly<Record<str
     return menuEntries(menuId, context).some((entry) => groupName(entry) !== 'navigation' && groupName(entry) !== 'inline');
 }
 
-/** The context keys VS Code sets for a file or folder in menus like `explorer/context` and `editor/title`. */
+type ResourceContextProvider = (path: string, isFolder: boolean) => Readonly<Record<string, unknown>>;
+const resourceProviders = new Set<ResourceContextProvider>();
+
+/** Adds keys to {@link resourceContext}, like whether a file is in a Git repository. The disposer removes the provider. */
+export function registerResourceContext(provider: ResourceContextProvider): Disposer {
+    resourceProviders.add(provider);
+    return () => resourceProviders.delete(provider);
+}
+
+/** The context keys VS Code sets for a file or folder in menus like `explorer/context` and `editor/title`, plus those of providers. */
 export function resourceContext(path: string, isFolder: boolean): Record<string, unknown> {
     const extension = extname(path);
-    return {
+    const context: Record<string, unknown> = {
         resource: monaco.Uri.file(path).toString(),
         resourcePath: path,
         resourceFilename: basename(path),
@@ -115,4 +124,6 @@ export function resourceContext(path: string, isFolder: boolean): Record<string,
         resourceLangId: isFolder ? '' : languageForPath(path),
         explorerResourceIsFolder: isFolder,
     };
+    for (const provider of resourceProviders) Object.assign(context, provider(path, isFolder));
+    return context;
 }

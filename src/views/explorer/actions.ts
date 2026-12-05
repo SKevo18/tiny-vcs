@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js';
 import { closeEditor, editorState, inputPath, openFile } from '../../editor/editors';
+import { copyToClipboard } from '../../lib/clipboard';
 import { type Command, executeCommand, registerCommands } from '../../lib/commands';
 import { errorMessage } from '../../lib/format';
 import { basename, dirname, extname, join, relative } from '../../lib/paths';
@@ -174,10 +175,6 @@ export async function moveInto(paths: string[], folder: string): Promise<void> {
     }
 }
 
-function copyText(text: string) {
-    void navigator.clipboard.writeText(text);
-}
-
 export function registerExplorerCommands(): void {
     const commands: Command[] = [
         { id: 'explorer.newFile', title: 'New File...', category: 'File', icon: 'new-file', run: () => startCreate('newFile') },
@@ -193,7 +190,7 @@ export function registerExplorerCommands(): void {
             category: 'File',
             run: (path?: string) => {
                 const target = path ?? targets()[0];
-                if (target) copyText(target);
+                if (target) void copyToClipboard(target);
             },
         },
         {
@@ -203,7 +200,7 @@ export function registerExplorerCommands(): void {
             run: (path?: string) => {
                 const root = workspaceRoot();
                 const target = path ?? targets()[0];
-                if (target && root) copyText(relative(root, target) ?? target);
+                if (target && root) void copyToClipboard(relative(root, target) ?? target);
             },
         },
         {

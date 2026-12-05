@@ -11,6 +11,7 @@ import { on } from '@/lib/rpc';
 import { registerSettings } from '@/lib/settings-schema';
 import { registerExplorerSection } from '@/views/explorer/Explorer';
 import { blameGutterContribution, inlineBlameContribution, invalidateBlame, toggleBlameGutter } from './blame';
+import { registerCopyAs } from './copyAs';
 import { registerDiffActions } from './diffactions';
 import { activeDirtyDiff, dirtyDiffContribution, selectedHunks } from './dirtydiff';
 import { compareWithBranch, compareWithHead, openFileAtRevision, showFileHistory, showLineHistory } from './history';
@@ -137,6 +138,7 @@ export function activate(): void {
     registerEditorContribution(dirtyDiffContribution);
     registerEditorContribution(mergeContribution);
     registerDiffActions();
+    registerCopyAs();
     registerPage('gitlens-revision', RevisionPage);
     registerExplorerSection({ id: 'timeline', title: 'TIMELINE', order: 100, open: false, icon: 'history', component: TimelineSection });
     watchGitState();

@@ -1,5 +1,6 @@
 import { createResource, createSignal, For, Show } from 'solid-js';
 import { git, mergeDiffStats, remotes, type Stash, stashes } from '@ext/git/src/api';
+import { parseRemote } from '@ext/git/src/remoteUrl';
 import { executeCommand } from '@/lib/commands';
 import { fromNow, pluralize } from '@/lib/format';
 import { basename, dirname, join } from '@/lib/paths';
@@ -11,7 +12,7 @@ import { EmptyState, ViewSection } from '@/workbench/ui';
 import { openFolderInNewWindow } from '@/workspace';
 import { openCommitFileDiff, showRefMenu, stashApply, stashDrop } from './actions';
 import { dropAllStashes, removeAllRemotes } from './bulk';
-import { contributors, remoteWebUrl, runGitCommand, worktrees } from './git';
+import { contributors, runGitCommand, worktrees } from './git';
 import { GitRow, type SectionContext, SectionError, useGitData } from './GitRow';
 
 function StashRow(props: { root: string; stash: Stash }) {
@@ -98,7 +99,7 @@ export function RemotesSection(props: { ctx: SectionContext }) {
         if (await confirm(`Remove remote ${name}?`, 'Its remote-tracking branches are deleted too.', 'Remove')) await runGitCommand(root, 'Removing remote', ['remote', 'remove', name]);
     };
     const openUrl = (url: string) => {
-        const web = remoteWebUrl(url);
+        const web = parseRemote(url)?.web;
         if (web) void call('fs.openExternal', { target: web });
         else notify.warn(`Cannot open ${url} in a browser.`);
     };

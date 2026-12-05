@@ -98,14 +98,3 @@ export async function contributors(root: string, limit = 20): Promise<Contributo
         .map((m) => ({ commits: Number(m[1]), name: m[2], email: m[3] }))
         .slice(0, limit);
 }
-
-/** Browser URL of a remote, converting scp-like and ssh URLs to https. */
-export function remoteWebUrl(url: string): string | undefined {
-    const trimmed = url.trim().replace(/\.git$/, '');
-    const scp = /^(?:[\w.-]+@)?([\w.-]+):(?!\/\/)(.+)$/.exec(trimmed);
-    if (scp) return `https://${scp[1]}/${scp[2]}`;
-    const ssh = /^ssh:\/\/(?:[\w.-]+@)?([\w.-]+)(?::\d+)?\/(.+)$/.exec(trimmed);
-    if (ssh) return `https://${ssh[1]}/${ssh[2]}`;
-    if (/^https?:\/\//.test(trimmed)) return trimmed.replace(/\/\/[^@/]+@/, '//');
-    return undefined;
-}

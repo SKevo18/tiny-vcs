@@ -1,5 +1,6 @@
 import * as monaco from 'monaco-editor';
 import { createMemo, createSignal, For, Show } from 'solid-js';
+import { copyToClipboard } from '../lib/clipboard';
 import { executeCommand } from '../lib/commands';
 import { keybindingFor } from '../lib/keybindings';
 import { menuActions, menuItems, resourceContext } from '../lib/menus';
@@ -27,6 +28,7 @@ function tabLabels(inputs: EditorInput[]): Map<string, string | undefined> {
 function tabMenu(event: MouseEvent, group: EditorGroup, input: EditorInput, index: number) {
     const path = inputPath(input);
     const root = workspaceRoot();
+    const copyAs = path ? menuItems('editor/title/context/copy', resourceContext(path, false), [path, false]) : [];
     showContextMenu(event, [
         { label: 'Close', keybinding: keybindingFor('workbench.action.closeActiveEditor'), run: () => closeEditor(group.id, input.id) },
         { label: 'Close Others', run: () => closeEditors(group.id, (i) => i.id !== input.id) },
@@ -34,8 +36,9 @@ function tabMenu(event: MouseEvent, group: EditorGroup, input: EditorInput, inde
         { label: 'Close Saved', run: () => closeEditors(group.id, (i) => i.kind !== 'file' || !getDocument(i.path)?.dirty()) },
         { label: 'Close All', run: () => closeEditors(group.id, () => true) },
         { separator: true },
-        { label: 'Copy Path', disabled: !path, run: () => path && navigator.clipboard.writeText(path) },
-        { label: 'Copy Relative Path', disabled: !path || !root, run: () => path && root && navigator.clipboard.writeText(relative(root, path) ?? path) },
+        { label: 'Copy Path', disabled: !path, run: () => path && copyToClipboard(path) },
+        { label: 'Copy Relative Path', disabled: !path || !root, run: () => path && root && copyToClipboard(relative(root, path) ?? path) },
+        ...(copyAs.length > 0 ? [{ label: 'Copy As', submenu: copyAs }] : []),
         { separator: true },
         { label: 'Reveal in Explorer View', disabled: !path, run: () => executeCommand('workbench.files.action.showActiveFileInExplorer', path) },
         { label: 'Reveal in Finder', disabled: !path, run: () => executeCommand('revealFileInOS', path) },
