@@ -92,16 +92,25 @@ function InlineInput(props: { initial: string; depth: number; isFile: boolean })
     );
 }
 
+/** The first slot of a row. A file's icon takes the place of a folder's arrow, so the entries of one folder line up. */
+function RowIcon(props: { file?: string; expanded?: boolean }) {
+    const title = () => (props.expanded === undefined ? undefined : props.expanded ? 'Collapse' : 'Expand');
+    return (
+        <Show when={props.file === undefined} fallback={<FileIcon name={props.file ?? ''} />}>
+            <span class="twistie">
+                <Codicon name={props.expanded ? 'chevron-down' : 'chevron-right'} title={title()} />
+            </span>
+        </Show>
+    );
+}
+
 function TreeRow(props: { row: DisplayRow; onSelect: (path: string, event: MouseEvent) => void }) {
     const indent = () => setting<number>('workbench.tree.indent');
     if ('edit' in props.row) {
         const row = props.row;
         return (
             <div class="tree-row editing" style={{ 'padding-left': `${row.depth * indent() + 8}px` }}>
-                <span class="twistie" />
-                <Show when={row.mode === 'newFile'} fallback={<Codicon name="folder" class="tree-folder-icon" />}>
-                    <FileIcon name="file" />
-                </Show>
+                <RowIcon file={row.mode === 'newFile' ? 'file' : undefined} />
                 <InlineInput initial="" depth={row.depth} isFile={row.mode === 'newFile'} />
             </div>
         );
@@ -145,14 +154,7 @@ function TreeRow(props: { row: DisplayRow; onSelect: (path: string, event: Mouse
             }}
             onContextMenu={(e) => rowMenu(e, node.path, isDir)}
         >
-            <span class="twistie">
-                <Show when={isDir}>
-                    <Codicon name={node.expanded ? 'chevron-down' : 'chevron-right'} title={node.expanded ? 'Collapse' : 'Expand'} />
-                </Show>
-            </span>
-            <Show when={!isDir}>
-                <FileIcon name={node.name} />
-            </Show>
+            <RowIcon file={isDir ? undefined : node.name} expanded={node.expanded} />
             <Show when={renaming()} fallback={<span class="tree-label" style={{ color: decoration()?.color, 'text-decoration': decoration()?.strike ? 'line-through' : undefined }}>{label()}</span>}>
                 <InlineInput initial={node.name} depth={row.depth} isFile={!isDir} />
             </Show>
