@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 authors = ["Kevin Svitač <kevin@svit.ac>"]
-repository = "https://github.com/skevo18/tiny-vsc"
+repository = "https://github.com/SKevo18/tiny-vcs"
 rust-version = "1.95"
 
 [workspace.dependencies]

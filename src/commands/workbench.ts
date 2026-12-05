@@ -325,7 +325,7 @@ function preferenceCommands(): Command[] {
                 notify.info(settings || keybindings ? 'Imported VS Code settings and keybindings.' : 'No VS Code configuration found.');
             },
         },
-        { id: 'workbench.action.openRepository', title: 'Open Tiny VSC Repository on GitHub', category: 'Help', run: () => call('fs.openExternal', { target: 'https://github.com/skevo18/tiny-vsc' }) },
+        { id: 'workbench.action.openRepository', title: 'Open Tiny VSC Repository on GitHub', category: 'Help', run: () => call('fs.openExternal', { target: 'https://github.com/SKevo18/tiny-vcs' }) },
     ];
 }
 

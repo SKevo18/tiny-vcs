@@ -37,7 +37,7 @@
     "longDescription": "Tiny VSC is a fast, cross-platform code editor with built-in git, gitflow and GitHub flow tooling, fuzzy file search, a command palette and language server support.",
     "copyright": "© 2026 Kevin Svitač",
     "publisher": "Kevin Svitač",
-    "homepage": "https://github.com/skevo18/tiny-vsc",
+    "homepage": "https://github.com/SKevo18/tiny-vcs",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
