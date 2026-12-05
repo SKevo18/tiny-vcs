@@ -45,22 +45,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "fileAssociations": [
-      {
-        "ext": [],
-        "name": "Document",
-        "contentTypes": ["public.data"],
-        "role": "Editor",
-        "rank": "Alternate"
-      },
-      {
-        "ext": [],
-        "name": "Folder",
-        "contentTypes": ["public.folder"],
-        "role": "Viewer",
-        "rank": "Alternate"
-      }
-    ],
+    "fileAssociations": [],
     "macOS": {
       "minimumSystemVersion": "14.0"
     },
