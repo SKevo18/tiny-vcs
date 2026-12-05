@@ -3,6 +3,12 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.4] - 2026-12-05
+
+### Bug fixes
+
+- **gitlens**: Copy Remote File URL no longer copies a link to a commit that doesn't have the file, which could never open. It asks you to commit the file first, and the branch link still works for files that aren't committed yet
+
 ## [0.1.3] - 2026-12-05
 
 ### Features
