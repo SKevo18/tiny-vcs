@@ -3,6 +3,12 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.9] - 2026-12-05
+
+### Features
+
+- **terminal**: Shell integration for zsh and bash, like VS Code. Each command marks its prompt in the terminal's overview ruler, greenish blue on the left when it succeeded and red on the right when it failed, also while the output fits without scrolling. Shells and prompts that send OSC 133 marks themselves get them too. `terminal.integrated.shellIntegration.enabled` turns it off
+
 ## [0.1.8] - 2026-12-05
 
 ### Bug fixes
