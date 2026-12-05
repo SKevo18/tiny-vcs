@@ -83,6 +83,8 @@ mod tests {
         list.iter().map(|a| (*a).to_owned()).collect()
     }
 
+    // Windows shells start without the integration.
+    #[cfg(not(windows))]
     #[test]
     fn zsh_reads_the_startup_files_from_the_integration_and_keeps_the_user_zdotdir() {
         let dir = tempfile::tempdir().unwrap();
@@ -99,6 +101,7 @@ mod tests {
         assert!(zsh.join(".zshrc").is_file() && zsh.join("integration.zsh").is_file());
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn bash_gets_an_init_file_and_remembers_a_login_shell() {
         let dir = tempfile::tempdir().unwrap();
