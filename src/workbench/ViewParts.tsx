@@ -3,8 +3,7 @@ import { Dynamic } from 'solid-js/web';
 import { keybindingFor } from '../lib/keybindings';
 import { showContextMenu } from './contextmenu';
 import { activeViewIn, layout, setLayout, showView } from './layout';
-import { type SectionDrop, SectionGroupProvider, type SectionView, SectionViewProvider, storedTopHeight, storeTopHeight } from './sectiongroup';
-import { Sash } from './Sash';
+import { type SectionDrop, SectionGroupProvider, type SectionView, SectionViewProvider } from './sectiongroup';
 import { OverflowStrip } from './strip';
 import { Button, Codicon, EmptyState, Toolbar } from './ui';
 import { draggedView, droppedView, hasViewData } from './viewdrag';
@@ -68,9 +67,6 @@ function itemTitle(view: ViewContainer): string {
     const tip = view.badge?.() ? view.badgeTooltip?.() : undefined;
     return tip ? `${base} - ${tip}` : base;
 }
-
-/** Space between the top area of a container and its first section. */
-const TOP_GAP = 8;
 
 /**
  * Drop handling between the sections of a container. A view dropped on a section lands before or after it,
@@ -141,9 +137,8 @@ function ContainedViews(props: { container: string; drops: SectionDrops }) {
 }
 
 /**
- * What a container shows above its sections, like the GitHub account or the Run and Debug configuration bar.
- * The sash below it grows the area, never below the content's own height plus a small gap, and the height
- * persists per container. Views dropped on the area go before the first section.
+ * What a container shows above its sections, like the GitHub account or the Run and Debug configuration bar,
+ * with a small gap to the first section. Views dropped on the area go before the first section.
  */
 function TopArea(props: { view: ViewContainer; drops: SectionDrops; onContent: (content: HTMLElement) => void }) {
     const [filled, setFilled] = createSignal(false);
@@ -154,23 +149,11 @@ function TopArea(props: { view: ViewContainer; drops: SectionDrops; onContent: (
         onCleanup(() => observer.disconnect());
         props.onContent(content);
     });
-    const natural = () => content.offsetHeight + TOP_GAP;
-    const height = () => storedTopHeight(props.view.id);
-    let start = 0;
     return (
-        <div class="view-container-top" classList={{ filled: filled() }} style={{ 'min-height': filled() && height() ? `${height()}px` : undefined }} {...props.drops.top}>
+        <div class="view-container-top" classList={{ filled: filled() }} {...props.drops.top}>
             <div ref={content} class="view-container-top-content">
                 <Dynamic component={props.view.component} />
             </div>
-            <Show when={filled()}>
-                <Sash
-                    orientation="horizontal"
-                    class="view-container-top-sash"
-                    onStart={() => (start = Math.max(height() ?? 0, natural()))}
-                    onDrag={(delta) => storeTopHeight(props.view.id, Math.round(Math.max(natural(), start + delta)))}
-                    onReset={() => storeTopHeight(props.view.id, undefined)}
-                />
-            </Show>
         </div>
     );
 }

@@ -2,7 +2,7 @@ import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, o
 import { labelRuns } from '../lib/iconLabel';
 import { fileIcon } from '../theme/icons';
 import { Sash } from './Sash';
-import { type SectionEntry, storedSectionOpen, storeSectionOpen, useSectionGroup, useSectionView } from './sectiongroup';
+import { type SectionEdge, type SectionEntry, type SectionGroup, storedSectionOpen, storeSectionOpen, useSectionGroup, useSectionView } from './sectiongroup';
 import { startViewDrag } from './viewdrag';
 
 export function Codicon(props: { name: string; class?: string; spin?: boolean; title?: string; style?: JSX.CSSProperties }) {
@@ -97,10 +97,25 @@ export function Toolbar(props: { actions: ToolbarAction[]; class?: string }) {
     );
 }
 
+/** The draggable outer border of a container's sections, above the first section or below the last one. */
+function EdgeSash(props: { group: SectionGroup; edge: SectionEdge }) {
+    let resize: ((delta: number) => void) | undefined;
+    return (
+        <Sash
+            orientation="horizontal"
+            class={`view-section-edge-sash ${props.edge}`}
+            onStart={() => (resize = props.group.startEdgeResize(props.edge))}
+            onDrag={(delta) => resize?.(delta)}
+            onReset={() => props.group.resetEdge(props.edge)}
+        />
+    );
+}
+
 /**
  * Collapsible section of a side bar view, like OPEN EDITORS or BRANCHES. Inside a view container the border
- * to the open section above can be dragged, and sizes persist under `id`, or the title when `id` is missing.
- * As the section of a contained view it remembers whether it is open, and its header drags the view.
+ * to the open section above can be dragged, and so can the top of the first section and the bottom of the last
+ * one. Sizes persist under `id`, or the title when `id` is missing. As the section of a contained view it
+ * remembers whether it is open, and its header drags the view.
  */
 export function ViewSection(props: {
     title: string;
@@ -136,7 +151,7 @@ export function ViewSection(props: {
             ref={element}
             class="view-section"
             classList={{ open: open(), grow: props.grow ?? false, sized: style() !== undefined, 'drop-before': drop?.indicator() === 'before', 'drop-after': drop?.indicator() === 'after' }}
-            style={style()}
+            style={{ ...style(), ...group?.edgeStyle(entry) }}
             onDragOver={(e) => drop?.over(e, element)}
             onDragLeave={(e) => drop?.leave(e, element)}
             onDrop={(e) => drop?.drop(e)}
@@ -147,6 +162,7 @@ export function ViewSection(props: {
                     return <Sash orientation="horizontal" class="view-section-sash" onStart={() => (resize = resizable().startResize(entry))} onDrag={(delta) => resize?.(delta)} onReset={() => resizable().reset()} />;
                 }}
             </Show>
+            <Show when={group}>{(g) => <For each={g().edgesOf(entry)}>{(edge) => <EdgeSash group={g()} edge={edge} />}</For>}</Show>
             <div
                 class="view-section-header"
                 role="button"

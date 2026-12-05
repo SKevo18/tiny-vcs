@@ -1,9 +1,10 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { getCommand } from '@/lib/commands';
 import { type MenuEntry, menuEntries } from '@/lib/menus';
 import { type MenuItem, showContextMenu } from '@/workbench/contextmenu';
 import { Button, Codicon, FileIcon, IconLabel, Toolbar, type ToolbarAction } from '@/workbench/ui';
 import type { ExternalGroup, ExternalResource, ExternalSourceControl } from './api';
+import { fitTextarea, refitOnResize } from './autosize';
 import { isCollapsed, toggleCollapsed } from './rows';
 
 const [sourceControls, setSourceControls] = createSignal<readonly ExternalSourceControl[]>([]);
@@ -97,17 +98,32 @@ function Header(props: { sc: ExternalSourceControl; collapsed: boolean }) {
 
 function Input(props: { sc: ExternalSourceControl }) {
     const sc = props.sc;
+    let textarea: HTMLTextAreaElement | undefined;
+    createEffect(
+        on([() => sc.inputValue(), () => sc.inputPlaceholder()], () =>
+            queueMicrotask(() => {
+                if (textarea?.isConnected) fitTextarea(textarea);
+            }),
+        ),
+    );
     return (
         <Show when={sc.inputVisible()}>
             <div class="scm-input" data-context="scmInputFocus">
                 <textarea
+                    ref={(element) => {
+                        textarea = element;
+                        onCleanup(refitOnResize(element));
+                    }}
                     class="textarea scm-textarea"
                     rows={1}
                     spellcheck={false}
                     disabled={!sc.inputEnabled()}
                     placeholder={sc.inputPlaceholder()}
                     value={sc.inputValue()}
-                    onInput={(e) => sc.setInputValue(e.currentTarget.value)}
+                    onInput={(e) => {
+                        sc.setInputValue(e.currentTarget.value);
+                        fitTextarea(e.currentTarget);
+                    }}
                     onKeyDown={(e) => {
                         if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
                         e.preventDefault();

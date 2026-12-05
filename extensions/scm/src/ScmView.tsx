@@ -13,6 +13,7 @@ import { branchLabel, commitMessage, groupResources, resourceGroups, setCommitMe
 import { ResourceList } from './ResourceList';
 import { buildRows, isCollapsed, toggleCollapsed } from './rows';
 import { publishRepository, syncRepository } from './sync';
+import { fitTextarea, refitOnResize } from './autosize';
 
 function placeholder(repo: Repository): string {
     const keys = (keybindingFor('git.commit') ?? '').replace('\u21b5', 'Enter');
@@ -23,11 +24,8 @@ function placeholder(repo: Repository): string {
 
 function CommitInput(props: { repo: Repository }) {
     let textarea!: HTMLTextAreaElement;
-    const resize = () => {
-        textarea.style.height = 'auto';
-        textarea.style.height = `${Math.min(textarea.scrollHeight + 2, 10 * 18 + 10)}px`;
-    };
-    createEffect(on(() => commitMessage(props.repo), () => queueMicrotask(resize)));
+    onMount(() => onCleanup(refitOnResize(textarea)));
+    createEffect(on([() => commitMessage(props.repo), () => placeholder(props.repo)], () => queueMicrotask(() => fitTextarea(textarea))));
     createEffect(on(() => props.repo.status()?.state, () => void prefillMergeMessage(props.repo)));
     return (
         <div class="scm-input" data-context="scmInputFocus">
@@ -41,7 +39,7 @@ function CommitInput(props: { repo: Repository }) {
                 onFocus={() => selectRepository(props.repo.root)}
                 onInput={(e) => {
                     setCommitMessage(props.repo, e.currentTarget.value);
-                    resize();
+                    fitTextarea(textarea);
                 }}
             />
         </div>

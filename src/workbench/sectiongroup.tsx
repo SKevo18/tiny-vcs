@@ -3,26 +3,30 @@ import { loadState, saveState } from '../lib/storage';
 
 const SIZES_KEY = 'workbench.viewSections';
 const OPEN_KEY = 'workbench.viewSectionsOpen';
-const TOP_KEY = 'workbench.viewContainerTops';
+const EDGES_KEY = 'workbench.viewSectionEdges';
 const MIN_SECTION = 44;
 const DEFAULT_SECTION = 200;
 
 type SectionSizes = Record<string, Record<string, number>>;
 
+/** The outer borders of a container's sections, above the first one and below the last one. */
+export type SectionEdge = 'lead' | 'trail';
+type SectionEdges = Record<string, Partial<Record<SectionEdge, number>>>;
+
 const [sizes, setSizes] = createSignal<SectionSizes>({});
 const [openStates, setOpenStates] = createSignal<Record<string, boolean>>({});
-const [topHeights, setTopHeights] = createSignal<Record<string, number>>({});
+const [edges, setEdges] = createSignal<SectionEdges>({});
 
-/** Loads section sizes, which contained views the user collapsed or expanded, and the heights of container tops. */
+/** Loads section sizes, which contained views the user collapsed or expanded, and the space around each container's sections. */
 export async function loadSectionSizes(): Promise<void> {
-    const [storedSizes, storedOpen, storedTops] = await Promise.all([
+    const [storedSizes, storedOpen, storedEdges] = await Promise.all([
         loadState<SectionSizes>(SIZES_KEY, {}),
         loadState<Record<string, boolean>>(OPEN_KEY, {}),
-        loadState<Record<string, number>>(TOP_KEY, {}),
+        loadState<SectionEdges>(EDGES_KEY, {}),
     ]);
     setSizes(storedSizes);
     setOpenStates(storedOpen);
-    setTopHeights(storedTops);
+    setEdges(storedEdges);
 }
 
 function writeSizes(next: SectionSizes) {
@@ -38,20 +42,6 @@ export function storedSectionOpen(viewId: string): boolean | undefined {
 export function storeSectionOpen(viewId: string, open: boolean): void {
     setOpenStates((states) => ({ ...states, [viewId]: open }));
     saveState(OPEN_KEY, openStates());
-}
-
-/** The height the user dragged the top area of a container to, above its first section. */
-export function storedTopHeight(container: string): number | undefined {
-    return topHeights()[container];
-}
-
-/** Remembers the height of a container's top area, or forgets it to go back to the natural height. */
-export function storeTopHeight(container: string, height: number | undefined): void {
-    const next = { ...topHeights() };
-    if (height === undefined) delete next[container];
-    else next[container] = height;
-    setTopHeights(next);
-    saveState(TOP_KEY, next);
 }
 
 export interface SectionEntry {
@@ -70,11 +60,29 @@ export interface SectionGroup {
     register(entry: SectionEntry): () => void;
     /** Flex style of an open section once the user resized the group. */
     style(entry: SectionEntry): JSX.CSSProperties | undefined;
+    /** Space the user dragged in above the first section or below the last one, as margins of those sections. */
+    edgeStyle(entry: SectionEntry): JSX.CSSProperties | undefined;
+    /** The outer borders `entry` carries, the top of the first section and the bottom of the last one. */
+    edgesOf(entry: SectionEntry): SectionEdge[];
     /** The nearest open section above `entry`, which the border at the top of `entry` resizes. */
     previous(entry: SectionEntry): SectionEntry | undefined;
     /** Measures the group and returns the drag handler for the border at the top of `entry`. */
     startResize(entry: SectionEntry): ((delta: number) => void) | undefined;
+    /** Measures the group and returns the drag handler for an outer border. */
+    startEdgeResize(edge: SectionEdge): (delta: number) => void;
     reset(): void;
+    resetEdge(edge: SectionEdge): void;
+}
+
+function writeEdge(group: string, edge: SectionEdge, value: number | undefined) {
+    const own = { ...edges()[group] };
+    if (value) own[edge] = value;
+    else delete own[edge];
+    const next = { ...edges() };
+    if (Object.keys(own).length > 0) next[group] = own;
+    else delete next[group];
+    setEdges(next);
+    saveState(EDGES_KEY, next);
 }
 
 function createSectionGroup(id: Accessor<string>): SectionGroup {
@@ -89,6 +97,21 @@ function createSectionGroup(id: Accessor<string>): SectionGroup {
         const list = ordered();
         return list.slice(0, list.indexOf(entry)).findLast((e) => e.open());
     };
+    const ownEdges = () => edges()[id()] ?? {};
+    /** Height the open sections can still give up before they reach their minimum, the larger of their CSS minimum and `MIN_SECTION`. */
+    const shrinkable = () =>
+        ordered().reduce((sum, e) => {
+            if (!e.open()) return sum;
+            const min = Math.max(MIN_SECTION, Number.parseFloat(getComputedStyle(e.element).minHeight) || 0);
+            return sum + Math.max(0, e.element.getBoundingClientRect().height - min);
+        }, 0);
+    /** Empty space below the last section, apart from the space the user dragged in. */
+    const spare = () => {
+        const last = ordered().at(-1)?.element;
+        const parent = last?.parentElement;
+        if (!last || !parent) return 0;
+        return Math.max(0, parent.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom - (ownEdges().trail ?? 0));
+    };
     return {
         register(entry) {
             setEntries((list) => [...list, entry]);
@@ -98,6 +121,18 @@ function createSectionGroup(id: Accessor<string>): SectionGroup {
             if (!resized() || !entry.open()) return undefined;
             const size = own()?.[entry.key()] ?? DEFAULT_SECTION;
             return { flex: `${size} ${size} 0px`, 'max-height': 'none', 'min-height': `${MIN_SECTION}px` };
+        },
+        edgeStyle(entry) {
+            const { lead, trail } = ownEdges();
+            const list = ordered();
+            const style: JSX.CSSProperties = {};
+            if (lead && list[0] === entry) style['margin-top'] = `${lead}px`;
+            if (trail && list.at(-1) === entry) style['margin-bottom'] = `${trail}px`;
+            return Object.keys(style).length > 0 ? style : undefined;
+        },
+        edgesOf(entry) {
+            const list = ordered();
+            return [...(list[0] === entry ? (['lead'] as const) : []), ...(list.at(-1) === entry ? (['trail'] as const) : [])];
         },
         previous,
         startResize(entry) {
@@ -111,11 +146,19 @@ function createSectionGroup(id: Accessor<string>): SectionGroup {
                 writeSizes({ ...sizes(), [id()]: { ...own(), ...measured, [above.key()]: size, [entry.key()]: total - size } });
             };
         },
+        startEdgeResize(edge) {
+            // The bottom border starts from the visible bottom of the last section, so it follows the pointer even with empty space below.
+            const free = spare();
+            const start = edge === 'lead' ? (ownEdges().lead ?? 0) : (ownEdges().trail ?? 0) + free;
+            const max = start + shrinkable() + (edge === 'lead' ? free : 0);
+            return (delta) => writeEdge(id(), edge, Math.round(Math.max(0, Math.min(max, start + (edge === 'lead' ? delta : -delta)))));
+        },
         reset() {
             const next = { ...sizes() };
             delete next[id()];
             writeSizes(next);
         },
+        resetEdge: (edge) => writeEdge(id(), edge, undefined),
     };
 }
 

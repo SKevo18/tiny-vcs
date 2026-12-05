@@ -154,7 +154,7 @@
     flex: none;
 }
 
-/* The top area above the sections keeps a gap to the first section, and its sash grows it. */
+/* The top area above the sections keeps a gap to the first section. */
 .view-container-top {
     position: relative;
     flex: none;
@@ -176,13 +176,21 @@
     flex: none;
 }
 
-.view-container-top-sash {
+/* The top of the first section and the bottom of the last one add space when dragged. */
+.view-section-edge-sash {
     position: absolute;
-    bottom: -3px;
     left: 0;
     right: 0;
     z-index: 3;
     margin: 0;
+}
+
+.view-section-edge-sash.lead {
+    top: 0;
+}
+
+.view-section-edge-sash.trail {
+    bottom: 0;
 }
 
 /* Dragging a contained view between sections */
