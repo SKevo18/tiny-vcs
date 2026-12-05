@@ -3,6 +3,12 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.6] - 2026-12-05
+
+### Bug fixes
+
+- **explorer**: Files line up with the folders next to them. They no longer leave an empty arrow space in front of their icon, which made them look nested in the folder above
+
 ## [0.1.5] - 2026-12-05
 
 ### Features
