@@ -3,6 +3,18 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.7] - 2026-12-05
+
+### Features
+
+- **workbench**: Opening a file with Tiny VSC from Finder, or dropping it on the Dock icon, opens just that file in a window without a folder, like VS Code. A running Tiny VSC opens it in the window whose folder holds it, else in the focused window. Finder now lists Tiny VSC under Open With for every file
+- **workbench**: Files dragged into the window open in editors. Dropped on an editor or its tab bar they open in that group, and a dropped folder opens in a new window
+- **explorer**: Files dropped on a folder in the Explorer are copied into it. On macOS, Explorer files drag out to Finder and other apps, which get copies
+
+### Bug fixes
+
+- **workbench**: A file or link dropped where nothing takes it no longer replaces the whole app with the dropped page
+
 ## [0.1.6] - 2026-12-05
 
 ### Bug fixes
