@@ -1,0 +1,135 @@
+/* Markdown preview */
+.md-preview-scroll {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    background: var(--vscode-editor-background);
+}
+
+.markdown-body {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 16px 26px 48px;
+    font-size: 14px;
+    line-height: 22px;
+    color: var(--vscode-editor-foreground);
+    word-wrap: break-word;
+    cursor: auto;
+}
+
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+    margin: 24px 0 16px;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.markdown-body h1 {
+    font-size: 2em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.markdown-body h2 {
+    font-size: 1.5em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.markdown-body h3 {
+    font-size: 1.25em;
+}
+
+.markdown-body p,
+.markdown-body ul,
+.markdown-body ol,
+.markdown-body table,
+.markdown-body blockquote,
+.markdown-body pre {
+    margin: 0 0 16px;
+}
+
+.markdown-body ul,
+.markdown-body ol {
+    padding-left: 2em;
+}
+
+.markdown-body a {
+    color: var(--vscode-textLink-foreground);
+    cursor: pointer;
+}
+
+.markdown-body a:hover {
+    color: var(--vscode-textLink-activeForeground);
+}
+
+.markdown-body code {
+    font-size: 0.9em;
+    padding: 0.15em 0.35em;
+    border-radius: 4px;
+    background: var(--vscode-textCodeBlock-background);
+    color: var(--vscode-textPreformat-foreground);
+}
+
+.markdown-body pre {
+    padding: 12px 16px;
+    overflow-x: auto;
+    border-radius: 6px;
+    line-height: 1.45;
+    font-size: 12px;
+    background: var(--vscode-textCodeBlock-background) !important;
+}
+
+.markdown-body pre code {
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font-size: inherit;
+}
+
+.markdown-body blockquote {
+    padding: 0 1em;
+    border-left: 4px solid var(--vscode-textBlockQuote-border);
+    background: var(--vscode-textBlockQuote-background);
+    color: var(--vscode-descriptionForeground);
+}
+
+.markdown-body table {
+    border-collapse: collapse;
+    display: block;
+    overflow-x: auto;
+}
+
+.markdown-body th,
+.markdown-body td {
+    padding: 6px 13px;
+    border: 1px solid var(--vscode-panel-border);
+}
+
+.markdown-body th {
+    font-weight: 600;
+}
+
+.markdown-body tr:nth-child(2n) {
+    background: var(--vscode-textCodeBlock-background);
+}
+
+.markdown-body hr {
+    height: 2px;
+    border: 0;
+    background: var(--vscode-panel-border);
+    margin: 24px 0;
+}
+
+.markdown-body img {
+    max-width: 100%;
+}
+
+.markdown-body input[type='checkbox'] {
+    margin: 0 0.3em 0 -1.3em;
+}

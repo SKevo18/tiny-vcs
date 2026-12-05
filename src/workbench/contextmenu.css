@@ -1,0 +1,17 @@
+.context-menu {
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+}
+
+.context-menu-file-icon {
+    margin-right: 6px;
+}
+
+.context-menu-item.open {
+    background: var(--vscode-menu-selectionBackground);
+    color: var(--vscode-menu-selectionForeground);
+}
+
+.context-menu-submenu-indicator {
+    margin-left: 12px;
+}

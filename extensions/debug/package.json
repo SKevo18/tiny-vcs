@@ -1,0 +1,17 @@
+{
+    "name": "debug",
+    "publisher": "tiny-vsc",
+    "displayName": "Run and Debug",
+    "description": "Debug Adapter Protocol client for debugpy and Delve with breakpoints, variables, watch, call stack and a Debug Console.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "Debuggers"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ]
+}

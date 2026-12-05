@@ -1,0 +1,455 @@
+.debug-link {
+    color: var(--vscode-textLink-foreground);
+}
+
+.debug-config-bar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin: 6px 8px 6px 12px;
+    padding-right: 2px;
+    height: 26px;
+    flex-shrink: 0;
+    border: 1px solid var(--vscode-dropdown-border);
+    background: var(--vscode-dropdown-background);
+    border-radius: 2px;
+}
+
+.debug-start-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    border: none;
+    background: transparent;
+    color: var(--vscode-debugIcon-startForeground, #89d185);
+    cursor: pointer;
+}
+
+.debug-start-button:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+.debug-config-select {
+    flex: 1;
+    min-width: 0;
+    height: 24px;
+    border: none;
+    border-left: 1px solid var(--vscode-dropdown-border);
+    background: var(--vscode-dropdown-background);
+    color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+    font: inherit;
+    padding: 0 4px;
+    outline: none;
+}
+
+.debug-tree {
+    padding-bottom: 4px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.debug-tree .tree-row,
+.debug-console-tree .tree-row {
+    position: relative;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+}
+
+.debug-var-name {
+    color: var(--vscode-debugTokenExpression-name, #c586c0);
+    flex-shrink: 0;
+}
+
+.debug-var-separator {
+    margin-right: 4px;
+    margin-left: -4px;
+}
+
+.debug-var-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--vscode-debugTokenExpression-value, #cccccc99);
+}
+
+.debug-var-value.string {
+    color: var(--vscode-debugTokenExpression-string, #ce9178);
+}
+
+.debug-var-value.number {
+    color: var(--vscode-debugTokenExpression-number, #b5cea8);
+}
+
+.debug-var-value.boolean,
+.debug-var-value.null {
+    color: var(--vscode-debugTokenExpression-boolean, #4e94ce);
+}
+
+.debug-var-value.error {
+    color: var(--vscode-debugTokenExpression-error, #f48771);
+}
+
+.vs .debug-var-name {
+    color: var(--vscode-debugTokenExpression-name, #9b46b0);
+}
+
+.vs .debug-var-value {
+    color: var(--vscode-debugTokenExpression-value, #6c6c6ccc);
+}
+
+.vs .debug-var-value.string {
+    color: var(--vscode-debugTokenExpression-string, #a31515);
+}
+
+.vs .debug-var-value.number {
+    color: var(--vscode-debugTokenExpression-number, #098658);
+}
+
+.vs .debug-var-value.boolean,
+.vs .debug-var-value.null {
+    color: var(--vscode-debugTokenExpression-boolean, #0000ff);
+}
+
+.vs .debug-var-value.error {
+    color: var(--vscode-debugTokenExpression-error, #e51400);
+}
+
+.debug-row-actions {
+    display: none;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.tree-row:hover > .debug-row-actions {
+    display: inline-flex;
+}
+
+.debug-row-actions .action-button {
+    width: 20px;
+    height: 20px;
+}
+
+.debug-thread-name,
+.debug-frame-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.debug-tree .debug-thread,
+.debug-tree .debug-frame,
+.debug-tree .debug-session-row,
+.debug-tree .debug-load-more,
+.debug-tree .debug-breakpoint-row {
+    font-family: inherit;
+    font-size: 13px;
+}
+
+.debug-state-label {
+    flex-shrink: 0;
+    font-size: 9px;
+    text-transform: uppercase;
+    padding: 0 4px;
+    border-radius: 2px;
+    color: var(--vscode-descriptionForeground);
+    border: 1px solid var(--vscode-debugView-stateLabelBackground, #88888844);
+    background: var(--vscode-debugView-stateLabelBackground, #88888844);
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.debug-frame-location {
+    flex-shrink: 0;
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+
+.debug-frame.subtle {
+    opacity: 0.6;
+}
+
+.debug-frame.label {
+    font-style: italic;
+    color: var(--vscode-descriptionForeground);
+}
+
+.debug-load-more {
+    color: var(--vscode-textLink-foreground);
+}
+
+.debug-breakpoint-row {
+    gap: 6px;
+    padding-left: 8px;
+}
+
+.debug-checkbox {
+    margin: 0;
+    flex-shrink: 0;
+    accent-color: var(--vscode-focusBorder);
+}
+
+.debug-breakpoint-label {
+    flex-shrink: 0;
+}
+
+.debug-breakpoint-description {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+
+.debug-breakpoint-line {
+    flex-shrink: 0;
+    padding: 0 4px;
+    border-radius: 8px;
+    font-size: 11px;
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+}
+
+.tree-row:hover > .debug-breakpoint-line {
+    display: none;
+}
+
+.debug-breakpoint-icon,
+.debug-breakpoint-glyph {
+    color: var(--vscode-debugIcon-breakpointForeground, #e51400);
+}
+
+.debug-breakpoint-icon.unverified,
+.debug-breakpoint-glyph.unverified {
+    color: var(--vscode-debugIcon-breakpointUnverifiedForeground, #848484);
+}
+
+.debug-breakpoint-icon.disabled,
+.debug-breakpoint-glyph.disabled {
+    color: var(--vscode-debugIcon-breakpointDisabledForeground, #848484);
+}
+
+.monaco-editor .debug-breakpoint-glyph,
+.monaco-editor .debug-breakpoint-hint,
+.monaco-editor .debug-stackframe-glyph {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.monaco-editor .debug-breakpoint-hint {
+    color: var(--vscode-debugIcon-breakpointForeground, #e51400);
+    opacity: 0.4;
+}
+
+.monaco-editor .debug-stackframe-glyph.top {
+    color: var(--vscode-debugIcon-breakpointCurrentStackframeForeground, #ffcc00);
+}
+
+.monaco-editor .debug-stackframe-glyph.focused {
+    color: var(--vscode-debugIcon-breakpointStackframeForeground, #89d185);
+}
+
+.monaco-editor .debug-stackframe-glyph.with-breakpoint {
+    position: relative;
+    color: var(--vscode-debugIcon-breakpointForeground, #e51400);
+}
+
+.monaco-editor .debug-stackframe-glyph.with-breakpoint::after {
+    content: '\eb8b';
+    position: absolute;
+    color: var(--vscode-debugIcon-breakpointCurrentStackframeForeground, #ffcc00);
+}
+
+.monaco-editor .debug-stackframe-glyph.focused.with-breakpoint::after {
+    color: var(--vscode-debugIcon-breakpointStackframeForeground, #89d185);
+}
+
+.monaco-editor .debug-top-stackframe-line {
+    background: var(--vscode-editor-stackFrameHighlightBackground, #ffff0033);
+}
+
+.monaco-editor .debug-focused-stackframe-line {
+    background: var(--vscode-editor-focusedStackFrameHighlightBackground, #7abd7a4d);
+}
+
+.vs .monaco-editor .debug-top-stackframe-line {
+    background: var(--vscode-editor-stackFrameHighlightBackground, #ffff6673);
+}
+
+.vs .monaco-editor .debug-focused-stackframe-line {
+    background: var(--vscode-editor-focusedStackFrameHighlightBackground, #cee7ce73);
+}
+
+/* Debug console */
+.debug-console {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px;
+}
+
+.debug-console-filter {
+    flex-shrink: 0;
+    display: flex;
+    justify-content: flex-end;
+    padding: 2px 12px 4px;
+}
+
+.debug-console-filter .input {
+    max-width: 240px;
+    padding: 2px 6px;
+    font-family: var(--font-ui);
+}
+
+.debug-console-output {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 12px 0 4px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.debug-console-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    min-height: 19px;
+    line-height: 19px;
+    padding-left: 18px;
+}
+
+.debug-console-line.input,
+.debug-console-line.result {
+    padding-left: 0;
+}
+
+.debug-console-text {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.debug-console-gutter {
+    width: 14px;
+    flex-shrink: 0;
+    margin-top: 3px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.debug-console-line.category-stderr {
+    color: var(--vscode-debugConsole-errorForeground, #f48771);
+}
+
+.debug-console-line.category-console {
+    color: var(--vscode-debugConsole-infoForeground, #3794ff);
+}
+
+.debug-console-line.category-stdout {
+    color: var(--vscode-foreground);
+}
+
+.debug-console-count {
+    flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.debug-console-source {
+    flex-shrink: 0;
+    color: var(--vscode-descriptionForeground);
+    text-decoration: underline;
+}
+
+.debug-console-tree .tree-row {
+    cursor: pointer;
+}
+
+.debug-repl {
+    flex-shrink: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 4px 12px 4px 4px;
+    border-top: 1px solid var(--vscode-panel-border);
+}
+
+.debug-repl-input {
+    flex: 1;
+    resize: none;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--vscode-input-foreground, var(--vscode-foreground));
+    font: inherit;
+    line-height: 19px;
+    padding: 0;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+/* Floating toolbar */
+.debug-toolbar {
+    position: fixed;
+    top: 40px;
+    left: 50%;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 28px;
+    padding: 0 4px 0 0;
+    background: var(--vscode-debugToolBar-background, var(--vscode-editorWidget-background, #333333));
+    border: 1px solid var(--vscode-debugToolBar-border, transparent);
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+    border-radius: 4px;
+}
+
+.debug-toolbar-drag {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding: 0 2px;
+    cursor: grab;
+    color: var(--vscode-descriptionForeground);
+    opacity: 0.6;
+    touch-action: none;
+}
+
+.debug-toolbar-button {
+    width: 24px;
+    height: 24px;
+}
+
+.debug-toolbar-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.debug-toolbar-button.continue,
+.debug-toolbar-button.pause,
+.debug-toolbar-button.step {
+    color: var(--vscode-debugIcon-continueForeground, #75beff);
+}
+
+.debug-toolbar-button.restart {
+    color: var(--vscode-debugIcon-restartForeground, #89d185);
+}
+
+.debug-toolbar-button.stop {
+    color: var(--vscode-debugIcon-stopForeground, #f48771);
+}
+
+/* Status bar while a session runs */
+body.tiny-vsc-debugging .statusbar {
+    background: var(--vscode-statusBar-debuggingBackground, #cc6633);
+    color: var(--vscode-statusBar-debuggingForeground, #ffffff);
+}

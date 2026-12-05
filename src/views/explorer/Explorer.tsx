@@ -1,0 +1,350 @@
+import * as monaco from 'monaco-editor';
+import { createEffect, createMemo, For, on, onMount, Show } from 'solid-js';
+import './explorer.css';
+import { activeInput, editorState, inputPath, openFile, pinEditor } from '../../editor/editors';
+import { FILES_MIME } from '../../editor/EditorArea';
+import { executeCommand } from '../../lib/commands';
+import { keybindingFor } from '../../lib/keybindings';
+import { menuItems, resourceContext } from '../../lib/menus';
+import { setting } from '../../lib/settings';
+import { type MenuItem, showContextMenu } from '../../workbench/contextmenu';
+import { decorationFor } from '../../workbench/decorations';
+import { Button, Codicon, EmptyState, FileIcon, ViewSection } from '../../workbench/ui';
+import { type ContainedView, registerSidebarView, registerView } from '../../workbench/views';
+import { workspace } from '../../workspace';
+import { clipboard, commitEdit, compareSource, editing, focused, moveInto, selection, setEditing, setFocused, setSelection, startCreate, startRename } from './actions';
+import { allCollapsed, collapseAll, ensureRoot, expandAll, loadChildren, type Row, revealPath, setExpanded, type TreeNode, tree, visibleRows } from './model';
+
+export type ExplorerSection = Omit<ContainedView, 'container'>;
+
+/** Adds a collapsible section under the file tree, such as Outline or Timeline. Users can move it elsewhere. */
+export function registerExplorerSection(section: ExplorerSection): () => void {
+    return registerView({ ...section, container: 'explorer' });
+}
+
+type DisplayRow = Row | { edit: true; depth: number; mode: 'newFile' | 'newFolder' };
+
+function rowMenu(event: MouseEvent, path: string, isDir: boolean) {
+    if (!selection().includes(path)) setSelection([path]);
+    setFocused(path);
+    const k = keybindingFor;
+    const contributed = menuItems('explorer/context', resourceContext(path, isDir), [monaco.Uri.file(path), selection().map((p) => monaco.Uri.file(p))]);
+    const extensionItems: MenuItem[] = contributed.length > 0 ? [{ separator: true }, ...contributed] : [];
+    showContextMenu(event, [
+        { label: 'New File...', run: () => startCreate('newFile') },
+        { label: 'New Folder...', run: () => startCreate('newFolder') },
+        { separator: true },
+        { label: 'Open to the Side', disabled: isDir, run: () => executeCommand('explorer.openToSide') },
+        { label: 'Reveal in Finder', run: () => executeCommand('revealFileInOS', path) },
+        { label: 'Open in Integrated Terminal', run: () => executeCommand('explorer.openInTerminal') },
+        { separator: true },
+        { label: 'Find in Folder...', disabled: !isDir, run: () => executeCommand('explorer.findInFolder') },
+        { separator: true },
+        { label: 'Cut', keybinding: k('explorer.cut'), run: () => executeCommand('explorer.cut') },
+        { label: 'Copy', keybinding: k('explorer.copy'), run: () => executeCommand('explorer.copy') },
+        { label: 'Paste', keybinding: k('explorer.paste'), disabled: !clipboard(), run: () => executeCommand('explorer.paste') },
+        { separator: true },
+        { label: 'Select for Compare', disabled: isDir, run: () => executeCommand('explorer.selectForCompare') },
+        { label: 'Compare with Selected', disabled: isDir || !compareSource(), run: () => executeCommand('explorer.compareWithSelected') },
+        { separator: true },
+        { label: 'Copy Path', run: () => executeCommand('copyFilePath', path) },
+        { label: 'Copy Relative Path', run: () => executeCommand('copyRelativeFilePath', path) },
+        { separator: true },
+        { label: 'Open Timeline (Git History)', disabled: isDir, run: () => executeCommand('git.fileHistory', path) },
+        { label: 'Show Local History', disabled: isDir, run: () => executeCommand('localHistory.show', path) },
+        { separator: true },
+        { label: 'Rename...', keybinding: k('explorer.rename'), run: () => startRename(path) },
+        { label: 'Delete', keybinding: k('explorer.delete'), run: () => executeCommand('explorer.delete') },
+        ...extensionItems,
+    ]);
+}
+
+function InlineInput(props: { initial: string; depth: number; isFile: boolean }) {
+    let input!: HTMLInputElement;
+    onMount(() => {
+        input.focus();
+        const dot = props.initial.lastIndexOf('.');
+        input.setSelectionRange(0, props.isFile && dot > 0 ? dot : props.initial.length);
+    });
+    let done = false;
+    const finish = (commit: boolean) => {
+        if (done) return;
+        done = true;
+        if (commit) void commitEdit(input.value);
+        else setEditing(undefined);
+    };
+    return (
+        <input
+            ref={input}
+            class="tree-inline-input"
+            value={props.initial}
+            spellcheck={false}
+            onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') finish(true);
+                if (e.key === 'Escape') finish(false);
+            }}
+            onBlur={() => finish(true)}
+        />
+    );
+}
+
+function TreeRow(props: { row: DisplayRow; onSelect: (path: string, event: MouseEvent) => void }) {
+    const indent = () => setting<number>('workbench.tree.indent');
+    if ('edit' in props.row) {
+        const row = props.row;
+        return (
+            <div class="tree-row editing" style={{ 'padding-left': `${row.depth * indent() + 8}px` }}>
+                <span class="twistie" />
+                <Show when={row.mode === 'newFile'} fallback={<Codicon name="folder" class="tree-folder-icon" />}>
+                    <FileIcon name="file" />
+                </Show>
+                <InlineInput initial="" depth={row.depth} isFile={row.mode === 'newFile'} />
+            </div>
+        );
+    }
+    const row = props.row;
+    const node = row.node;
+    const isDir = node.kind === 'dir';
+    const decoration = createMemo(() => (setting<boolean>('git.decorations.enabled') ? decorationFor(node.path, isDir) : undefined));
+    const renaming = () => editing()?.mode === 'rename' && editing()?.path === node.path;
+    const label = () => row.chain.map((n) => n.name).join(' / ');
+    return (
+        <div
+            class="tree-row"
+            classList={{ selected: selection().includes(node.path), focused: focused() === node.path, cut: Boolean(clipboard()?.cut && clipboard()?.paths.includes(node.path)), faded: decoration()?.faded ?? false }}
+            style={{ 'padding-left': `${row.depth * indent() + 8}px` }}
+            title={[node.path, decoration()?.tooltip, ...entryIndicators(node).map((i) => i.title)].filter(Boolean).join('\n')}
+            draggable={!renaming()}
+            onDragStart={(e) => {
+                const paths = selection().includes(node.path) ? selection() : [node.path];
+                e.dataTransfer?.setData(FILES_MIME, JSON.stringify(paths));
+                e.dataTransfer?.setData('text/plain', paths.join('\n'));
+            }}
+            onDragOver={(e) => {
+                if (!e.dataTransfer?.types.includes(FILES_MIME)) return;
+                e.preventDefault();
+                e.currentTarget.classList.add('drop-target');
+            }}
+            onDragLeave={(e) => e.currentTarget.classList.remove('drop-target')}
+            onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.currentTarget.classList.remove('drop-target');
+                const data = e.dataTransfer?.getData(FILES_MIME);
+                if (data) void moveInto(JSON.parse(data) as string[], isDir ? node.path : node.path.slice(0, node.path.length - node.name.length - 1));
+            }}
+            onClick={(e) => props.onSelect(node.path, e)}
+            onDblClick={() => {
+                if (isDir) return;
+                const input = activeInput();
+                if (input && inputPath(input) === node.path) pinEditor(editorState.activeGroupId, input.id);
+            }}
+            onContextMenu={(e) => rowMenu(e, node.path, isDir)}
+        >
+            <span class="twistie">
+                <Show when={isDir}>
+                    <Codicon name={node.expanded ? 'chevron-down' : 'chevron-right'} title={node.expanded ? 'Collapse' : 'Expand'} />
+                </Show>
+            </span>
+            <Show when={!isDir}>
+                <FileIcon name={node.name} />
+            </Show>
+            <Show when={renaming()} fallback={<span class="tree-label" style={{ color: decoration()?.color, 'text-decoration': decoration()?.strike ? 'line-through' : undefined }}>{label()}</span>}>
+                <InlineInput initial={node.name} depth={row.depth} isFile={!isDir} />
+            </Show>
+            <Show when={!renaming() && decoration()?.badge}>
+                <span class="tree-badge" style={{ color: decoration()?.color }}>
+                    {decoration()?.badge}
+                </span>
+            </Show>
+            <EntryIndicators node={node} />
+        </div>
+    );
+}
+
+interface Indicator {
+    icon: string;
+    title: string;
+}
+
+/** The markers of an entry for links and read-only files. Each has a tooltip that says what it means. */
+export function entryIndicators(node: TreeNode): Indicator[] {
+    const result: Indicator[] = [];
+    if (node.symlink) {
+        const target = node.symlinkTarget ?? 'an unknown target';
+        if (node.kind === 'other') result.push({ icon: 'warning', title: `Broken symbolic link to ${target}` });
+        else result.push({ icon: node.kind === 'dir' ? 'file-symlink-directory' : 'file-symlink-file', title: `Symbolic link to ${target}` });
+    }
+    if (node.kind === 'file' && (node.links ?? 1) > 1) result.push({ icon: 'link', title: `Hard link (${node.links} links)` });
+    if (node.readonly && node.kind !== 'dir') result.push({ icon: 'lock', title: 'Read-only' });
+    return result;
+}
+
+function EntryIndicators(props: { node: TreeNode }) {
+    return (
+        <For each={entryIndicators(props.node)}>
+            {(indicator) => (
+                <span class="tree-indicator" title={indicator.title} aria-label={indicator.title}>
+                    <Codicon name={indicator.icon} />
+                </span>
+            )}
+        </For>
+    );
+}
+
+/** Arrow key navigation of the file tree, like VS Code's list widget. */
+function treeKeyHandler(paths: () => string[], rowOf: (path: string) => Row | undefined, list: () => HTMLElement | undefined) {
+    return (event: KeyboardEvent) => {
+        if (editing()) return;
+        const all = paths();
+        const current = focused() ?? all[0];
+        const index = all.indexOf(current ?? '');
+        const node = current ? tree.nodes[current] : undefined;
+        const focus = (path: string | undefined) => {
+            if (!path) return;
+            setFocused(path);
+            setSelection([path]);
+            list()?.querySelector('.tree-row.focused')?.scrollIntoView({ block: 'nearest' });
+        };
+        const depth = (path: string | undefined) => (path ? (rowOf(path)?.depth ?? 0) : 0);
+        const handlers: Record<string, () => void> = {
+            ArrowDown: () => focus(all[Math.min(all.length - 1, index + 1)]),
+            ArrowUp: () => focus(all[Math.max(0, index - 1)]),
+            ArrowRight: () => (node?.kind === 'dir' && !node.expanded ? void setExpanded(node.path, true) : focus(all[index + 1])),
+            ArrowLeft: () => {
+                if (node?.kind === 'dir' && node.expanded) void setExpanded(node.path, false);
+                else focus(all.slice(0, index).findLast((p) => depth(p) < depth(current)));
+            },
+            ' ': () => node && (node.kind === 'dir' ? void setExpanded(node.path, !node.expanded) : void openFile(node.path, { preview: true, preserveFocus: true })),
+            Home: () => focus(all[0]),
+            End: () => focus(all.at(-1)),
+        };
+        if (event.metaKey && event.key === 'ArrowDown' && node?.kind === 'file') {
+            void openFile(node.path);
+        } else if (!event.metaKey && !event.ctrlKey && handlers[event.key]) {
+            handlers[event.key]();
+        } else {
+            return;
+        }
+        event.preventDefault();
+    };
+}
+
+function FileTree(props: { root: string }) {
+    let list: HTMLDivElement | undefined;
+    const rows = createMemo<DisplayRow[]>(() => {
+        const base: DisplayRow[] = visibleRows(props.root);
+        const edit = editing();
+        if (!edit || edit.mode === 'rename') return base;
+        if (edit.path === props.root) return [{ edit: true, depth: 0, mode: edit.mode }, ...base];
+        const index = base.findIndex((r) => 'node' in r && r.node.path === edit.path);
+        const parent = base[index];
+        if (index === -1 || !('node' in parent)) return base;
+        return [...base.slice(0, index + 1), { edit: true, depth: parent.depth + 1, mode: edit.mode }, ...base.slice(index + 1)];
+    });
+    const paths = () => rows().flatMap((r) => ('node' in r ? [r.node.path] : []));
+    const rowOf = (path: string) => rows().find((r): r is Row => 'node' in r && r.node.path === path);
+
+    const select = (path: string, event: MouseEvent) => {
+        const node = tree.nodes[path];
+        if (event.metaKey || event.ctrlKey) {
+            setSelection(selection().includes(path) ? selection().filter((p) => p !== path) : [...selection(), path]);
+        } else if (event.shiftKey && focused()) {
+            const all = paths();
+            const [a, b] = [all.indexOf(focused() ?? ''), all.indexOf(path)].toSorted((x, y) => x - y);
+            setSelection(all.slice(a, b + 1));
+        } else {
+            setSelection([path]);
+            if (node?.kind === 'dir') void setExpanded(path, !node.expanded);
+            else void openFile(path, { preview: true });
+        }
+        setFocused(path);
+    };
+
+    const onKeyDown = treeKeyHandler(paths, rowOf, () => list);
+
+    return (
+        <div
+            class="file-tree"
+            ref={list}
+            role="tree"
+            tabIndex={0}
+            data-context="explorerFocus filesExplorerFocus"
+            onKeyDown={onKeyDown}
+            onContextMenu={(e) => {
+                if (e.target === e.currentTarget) {
+                    setFocused(undefined);
+                    setSelection([]);
+                    rowMenu(e, props.root, true);
+                }
+            }}
+            onDragOver={(e) => e.dataTransfer?.types.includes(FILES_MIME) && e.preventDefault()}
+            onDrop={(e) => {
+                const data = e.dataTransfer?.getData(FILES_MIME);
+                if (data) void moveInto(JSON.parse(data) as string[], props.root);
+            }}
+            onClick={(e) => {
+                if (e.target === e.currentTarget) setSelection([]);
+            }}
+        >
+            <For each={rows()}>{(row) => <TreeRow row={row} onSelect={select} />}</For>
+        </div>
+    );
+}
+
+/** The folder tree, a view of the Explorer. With no folder open it offers to open one. */
+function FolderView() {
+    createEffect(() => {
+        const root = workspace()?.root;
+        if (root) ensureRoot(root);
+    });
+    createEffect(
+        on(activeInput, (input) => {
+            const root = workspace()?.root;
+            const path = input ? inputPath(input) : undefined;
+            if (!root || !path || !setting<boolean>('explorer.autoReveal') || input?.kind === 'diff') return;
+            void revealPath(root, path).then(() => {
+                setFocused(path);
+                setSelection([path]);
+                queueMicrotask(() => document.querySelector('.file-tree .tree-row.focused')?.scrollIntoView({ block: 'nearest' }));
+            });
+        }),
+    );
+    return (
+        <Show
+            when={workspace()}
+            fallback={
+                <ViewSection id="folder" title="No Folder Opened" grow>
+                    <EmptyState>
+                        <p>You have not yet opened a folder.</p>
+                        <Button onClick={() => executeCommand('workbench.action.files.openFolder')}>Open Folder</Button>
+                    </EmptyState>
+                </ViewSection>
+            }
+        >
+            {(ws) => (
+                <ViewSection
+                    id="folder"
+                    title={ws().name}
+                    grow
+                    actions={[
+                        { icon: 'new-file', title: 'New File...', run: () => startCreate('newFile') },
+                        { icon: 'new-folder', title: 'New Folder...', run: () => startCreate('newFolder') },
+                        { icon: 'refresh', title: 'Refresh Explorer', run: () => Object.values(tree.nodes).forEach((n) => n.children && void loadChildren(n.path)) },
+                        { icon: 'collapse-all', title: 'Collapse Folders in Explorer', hidden: () => allCollapsed(ws().root), run: () => collapseAll(ws().root) },
+                        { icon: 'expand-all', title: 'Expand Folders in Explorer', hidden: () => !allCollapsed(ws().root), run: () => void expandAll(ws().root) },
+                    ]}
+                >
+                    <FileTree root={ws().root} />
+                </ViewSection>
+            )}
+        </Show>
+    );
+}
+
+/** Registers the Explorer container and its folder tree. The tree is a view like the others, so users can move it. */
+export function registerExplorer(): void {
+    registerSidebarView({ id: 'explorer', title: 'Explorer', icon: 'files', order: 0, hasViews: true, command: 'workbench.view.explorer' });
+    registerView({ id: 'folder', title: 'Folders', icon: 'files', order: 0, container: 'explorer', component: FolderView });
+}

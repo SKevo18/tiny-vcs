@@ -1,0 +1,20 @@
+{
+    "name": "scm",
+    "publisher": "tiny-vsc",
+    "displayName": "Source Control",
+    "description": "Source Control view with staging, commits, push, pull and sync, git commands, explorer decorations and status bar items.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "SCM Providers"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ],
+    "extensionDependencies": [
+        "tiny-vsc.git"
+    ]
+}

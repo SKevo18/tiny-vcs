@@ -1,0 +1,17 @@
+{
+    "name": "intellij",
+    "publisher": "tiny-vsc",
+    "displayName": "Productivity Tools",
+    "description": "IntelliJ-style tools: Local History, TODO panel, Better Comments, bookmarks and scratch files.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "Other"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ]
+}

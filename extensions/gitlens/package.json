@@ -1,0 +1,20 @@
+{
+    "name": "gitlens",
+    "publisher": "tiny-vsc",
+    "displayName": "Git Lens",
+    "description": "Inline blame, a blame gutter, change markers with hunk staging, merge conflict actions and file and line history.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "SCM Providers"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ],
+    "extensionDependencies": [
+        "tiny-vsc.git"
+    ]
+}

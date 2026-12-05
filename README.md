@@ -1,0 +1,131 @@
+<p align="center">
+  <img src="assets/logo.svg" width="96" height="96" alt="Tiny VSC logo">
+</p>
+
+<h1 align="center">Tiny VSC</h1>
+
+<p align="center">A fast, batteries-included code editor in the spirit of VS Code. Git, GitHub, language servers, a debugger, the terminal and search come built in, and VS Code extensions install from Open VSX.</p>
+
+> Why: I wanted a simple VS Code-like editor without the AI harness, since I use a terminal based one so I don't need the extra AI features in the IDE. So, I vibecoded this one.
+
+---
+
+Tiny VSC pairs a Rust core with the Monaco editor in a [Tauri](https://tauri.app) shell. The macOS download is about 12 MB, and on first run Tiny VSC reads your existing VS Code `settings.json` and `keybindings.json`.
+
+## Features
+
+**Editing**
+
+- Monaco editor with TextMate grammars (Shiki) for 200+ languages, VS Code Dark+ and Light+ themes and the Seti file icons
+- Tabs with preview mode, split editor groups, drag & drop between groups, MRU switching, back/forward navigation, session restore, hot exit for untitled files
+- Auto save, format on save with external formatters (Prettier, Black, Ruff, gofumpt, rustfmt, php-cs-fixer and more), Emmet, markdownlint with quick fixes
+- Local history of every save, with diffs and revert
+
+**Finding things**
+
+- Quick Open (`Cmd+P`) backed by a Rust file index with fuzzy matching. It indexes 185,000 files in about half a second and answers in under 10 ms. Search Everywhere (double `Shift`), Recent Files (`Cmd+E`)
+- Command palette (`Cmd+Shift+P`), go to line, symbol in file (`@`) and in workspace (`#`)
+- Workspace search and replace with regex, match case, whole word, include/exclude globs, results streamed from ripgrep's engine
+
+**Git and GitHub**
+
+- Source Control view: stage/unstage/discard files or single hunks, smart commit, amend, push/pull/sync, publish, stash, branches, tags
+- Inline blame, a blame gutter, change markers with peek, merge conflict actions, file history, line history (GitLens style)
+- Commit graph with lanes, refs, commit details and file diffs, and the usual actions (checkout, cherry-pick, revert, reset, merge, rebase)
+- Built-in GitFlow that detects existing branch names: init, then start/finish feature, bugfix, release or hotfix branches
+- Repository insights: contribution calendar, contribution index, commits and churn over time, punchcard, contributors, hotspots and languages
+- GitHub: pull requests (list, create, review files, comment, merge, checkout), issues and Actions runs with logs and re-runs
+- Commit & Create Pull Request from the commit button. Branches show their pull request, and Purge Merged Branches deletes the ones whose pull request was merged
+- Protected branches show a padlock and ask before a commit, from `git.branchProtection` and GitHub's branch protection
+
+**Code intelligence**
+
+- Built-in Language Server Protocol client: completion, hover, signature help, go to definition and references, rename, code actions, formatting, inlay hints, semantic tokens, code lens and diagnostics
+- Works with the servers you already have, like gopls, basedpyright, pyright, ruff, typescript-language-server, vue-language-server, rust-analyzer, intelephense, clangd, jdtls, csharp-ls, yaml-language-server
+- Problems panel with a workspace scan, Outline, Timeline, TODO panel, bookmarks, Better Comments, Markdown preview, a Python interpreter picker and YARA highlighting
+
+**Run and Debug**
+
+- Debug Adapter Protocol client with debugpy for Python and Delve for Go, `launch.json` support and ready-made configurations
+- Conditional breakpoints, hit counts, logpoints and Run to Line, plus variables, watch expressions, call stack, a floating toolbar and a Debug Console REPL
+- Run Test and Debug Test lenses for Go, Python, Rust, JS/TS and PHP tests
+
+**Workbench**
+
+- Integrated terminal (xterm.js on a native PTY) with splits, find, links and a task runner for justfiles, package.json scripts, Makefiles, Cargo, Go and `.vscode/tasks.json`
+- Settings and keyboard shortcuts editors, JSONC settings files with user and workspace layers, `when` clauses and chords. Default keys follow VS Code, with IntelliJ extras on free keys
+- Views can be hidden or reordered and move between the side bars and the panel. Sections resize, and the panel docks on any side
+- Built for macOS first. Linux and Windows builds draw their own title bar with a menu bar.
+
+**Extensions**
+
+- Every built-in feature beyond the core is an extension you can disable in the Extensions view (`Cmd+Shift+X`)
+- VS Code extensions install from Open VSX, a `.vsix` file or your VS Code extensions folder. Languages, grammars, snippets, themes, settings and keybindings work as in VS Code
+- Extensions with code get a subset of the `vscode` API. Web extensions run in a Web Worker, and Node extensions use the `node` on your `PATH`. [docs/extensions.md](docs/extensions.md) lists what is covered
+
+## Install
+
+Download the latest build for your platform from the [releases page](../../releases):
+
+| Platform | Files |
+| --- | --- |
+| macOS 14+ (Apple Silicon and Intel) | `.dmg`, `.app.tar.gz` |
+| Linux x64 and arm64 | `.AppImage`, `.deb`, `.rpm` |
+| Windows 10+ x64 | `.msi`, `-setup.exe` |
+
+The macOS builds are not notarized yet. After moving Tiny VSC to Applications, clear the quarantine flag once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Tiny VSC.app
+```
+
+Language servers and formatters are not bundled. Tiny VSC finds them on your `PATH` (using your login shell environment) and tells you how to install a missing one when you open a file that needs it.
+
+## Development
+
+Requirements: [Rust](https://rustup.rs) 1.95+, [Bun](https://bun.sh) 1.3+, [just](https://just.systems), and on Linux the WebKitGTK build dependencies:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+```
+
+```sh
+just setup          # install dependencies
+just dev            # run the desktop app with hot reload
+just dev ~/code/app # open a folder
+just web            # UI in a regular browser against the Rust core
+just check          # cargo check + TypeScript types
+just test           # Rust and TypeScript tests
+just lint           # clippy and rustfmt
+just build          # release bundles for this platform
+```
+
+The code is organized as:
+
+| Path | What |
+| --- | --- |
+| `crates/tiny-vsc-core` | Rust core: file system, file index, search, git, GitHub API, PTYs, language server processes, state |
+| `crates/tiny-vsc-web` | WebSocket bridge to run the UI in a browser |
+| `src-tauri` | Desktop shell: windows, native menu, RPC |
+| `src/workbench` | Workbench layout, views, quick input, notifications |
+| `src/editor` | Monaco integration, documents, editor groups, diff editor |
+| `src/lib` | Commands, keybindings, settings, RPC client |
+| `src/contrib/*` | Core features: search, terminal, output, Settings and Keyboard Shortcuts editors, notification center, Welcome page |
+| `extensions/*` | Built-in extensions that can be disabled: git, scm, gitlens, gitgraph, insights, github, lsp, debug, languages, markdown, intellij |
+
+See [docs/architecture.md](docs/architecture.md) for the RPC methods, core events, every extension point and the code conventions.
+
+## Releasing
+
+Releases are built by GitHub Actions when a `v*` tag is pushed:
+
+```sh
+just release 0.2.0     # bump versions, regenerate CHANGELOG.md, commit and tag
+git push --follow-tags # CI drafts the release, builds macOS, Linux and Windows, then publishes it
+```
+
+The changelog comes from [Conventional Commits](https://www.conventionalcommits.org) through [git-cliff](https://git-cliff.org).
+
+## License
+
+Tiny VSC is released under the [MIT license](LICENSE).

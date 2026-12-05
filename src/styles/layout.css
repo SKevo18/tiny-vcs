@@ -1,0 +1,182 @@
+/* Docks */
+.workbench-main > .editor-column {
+    order: 2;
+}
+
+.sidebar-container.left {
+    border-right: 1px solid var(--vscode-sideBar-border, transparent);
+}
+
+.sidebar-container.right {
+    border-left: 1px solid var(--vscode-sideBar-border, transparent);
+}
+
+.editor-column.panel-top {
+    flex-direction: column-reverse;
+}
+
+.editor-column.panel-right {
+    flex-direction: row;
+}
+
+.editor-column.panel-left {
+    flex-direction: row-reverse;
+}
+
+.editor-column > .editor-area {
+    min-width: 0;
+    min-height: 0;
+}
+
+.editor-column.panel-top > .panel-container {
+    border-top: none;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.editor-column.panel-left > .panel-container {
+    border-top: none;
+    border-right: 1px solid var(--vscode-panel-border);
+}
+
+.editor-column.panel-right > .panel-container {
+    border-top: none;
+    border-left: 1px solid var(--vscode-panel-border);
+}
+
+.editor-column.panel-left > .panel-container,
+.editor-column.panel-right > .panel-container {
+    min-width: 0;
+}
+
+/* Activity bars and panel tabs */
+.overflow-strip {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.strip-item {
+    display: flex;
+    flex-shrink: 0;
+}
+
+.strip-item.overflowed {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.strip-item.drop-before {
+    box-shadow: inset 2px 0 0 var(--vscode-focusBorder);
+}
+
+.overflow-strip.drop-end::after {
+    content: '';
+    width: 2px;
+    flex-shrink: 0;
+    background: var(--vscode-focusBorder);
+}
+
+.strip-more {
+    align-self: center;
+    flex-shrink: 0;
+}
+
+.activitybar-top .strip-item {
+    width: 32px;
+}
+
+.activitybar-top .activity-item {
+    flex: 1;
+}
+
+.panel-header > .panel-tabs {
+    flex: 1 1 0;
+    gap: 0;
+    height: 100%;
+}
+
+.panel-tabs .panel-tab {
+    padding: 0 10px;
+    white-space: nowrap;
+}
+
+.panel-actions {
+    flex-shrink: 0;
+}
+
+/* Drop zones */
+.sidebar.drop-target,
+.panel.drop-target {
+    position: relative;
+}
+
+.sidebar.drop-target::after,
+.panel.drop-target::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--vscode-list-dropBackground);
+    opacity: 0.5;
+}
+
+/* Resizable view sections */
+.view-section {
+    position: relative;
+}
+
+.view-section.sized.open {
+    max-height: none;
+}
+
+.view-section-sash {
+    position: absolute;
+    top: -3px;
+    left: 0;
+    right: 0;
+    margin: 0;
+}
+
+/* View containers that show contained views */
+.view-container {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.view-container > .empty-state {
+    flex: none;
+}
+
+/* Dragging a contained view between sections */
+.view-section.drop-before::before,
+.view-section.drop-after::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 2;
+    pointer-events: none;
+    background: var(--vscode-focusBorder);
+}
+
+.view-section.drop-before::before {
+    top: 0;
+}
+
+.view-section.drop-after::after {
+    bottom: 0;
+}
+
+.strip-item.drop-into {
+    background: var(--vscode-list-dropBackground);
+    outline: 1px dashed var(--vscode-focusBorder);
+    outline-offset: -2px;
+}

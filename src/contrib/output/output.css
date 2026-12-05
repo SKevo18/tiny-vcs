@@ -1,0 +1,22 @@
+.output-view {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.output-editor {
+    flex: 1;
+    min-height: 0;
+    padding-left: 12px;
+}
+
+.output-editor.hidden {
+    display: none;
+}
+
+.output-editor .monaco-editor,
+.output-editor .monaco-editor-background,
+.output-editor .monaco-editor .margin {
+    background-color: var(--vscode-panel-background);
+}

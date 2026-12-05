@@ -1,0 +1,26 @@
+{
+    "name": "node-fixture",
+    "displayName": "Tiny VSC Node Fixture",
+    "description": "Exercises the Node extension host: commands, status bar, configuration, a tree view, hovers, diagnostics and Node modules.",
+    "publisher": "tiny-vsc-test",
+    "version": "0.0.1",
+    "engines": { "vscode": "^1.80.0" },
+    "main": "./out/extension.js",
+    "activationEvents": ["*"],
+    "contributes": {
+        "commands": [
+            { "command": "nodeFixture.hello", "title": "Say Hello", "category": "Node Fixture" },
+            { "command": "nodeFixture.readFile", "title": "Read a Workspace File", "category": "Node Fixture" }
+        ],
+        "configuration": {
+            "title": "Node Fixture",
+            "properties": {
+                "nodeFixture.label": { "type": "string", "default": "Node host", "description": "Text the fixture shows." }
+            }
+        },
+        "views": {
+            "explorer": [{ "id": "nodeFixture.files", "name": "Node Fixture Files" }]
+        },
+        "viewsWelcome": [{ "view": "nodeFixture.files", "contents": "No files yet.\n[Say Hello](command:nodeFixture.hello)" }]
+    }
+}

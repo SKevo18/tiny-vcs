@@ -1,0 +1,37 @@
+{
+    "name": "browser-fixture",
+    "displayName": "Tiny VSC Browser Fixture",
+    "description": "Exercises the Web Worker extension host: commands, status bar, configuration, a tree view, hovers and diagnostics.",
+    "publisher": "tiny-vsc-test",
+    "version": "0.0.1",
+    "engines": { "vscode": "^1.80.0" },
+    "browser": "./dist/extension.js",
+    "activationEvents": ["onStartupFinished"],
+    "contributes": {
+        "commands": [
+            { "command": "browserFixture.hello", "title": "Say Hello", "category": "Browser Fixture" },
+            { "command": "browserFixture.refresh", "title": "Refresh", "category": "Browser Fixture", "icon": "$(refresh)" },
+            { "command": "browserFixture.itemAction", "title": "Item Action", "category": "Browser Fixture", "icon": "$(play)" }
+        ],
+        "configuration": {
+            "title": "Browser Fixture",
+            "properties": {
+                "browserFixture.greeting": { "type": "string", "default": "Hello from the worker", "description": "Text the fixture shows." }
+            }
+        },
+        "viewsContainers": {
+            "activitybar": [{ "id": "browserFixture", "title": "Browser Fixture", "icon": "$(beaker)" }]
+        },
+        "views": {
+            "browserFixture": [{ "id": "browserFixture.tree", "name": "Fixture Tree" }]
+        },
+        "menus": {
+            "view/title": [{ "command": "browserFixture.refresh", "when": "view == browserFixture.tree", "group": "navigation" }],
+            "view/item/context": [
+                { "command": "browserFixture.itemAction", "when": "view == browserFixture.tree && viewItem == leaf", "group": "inline" },
+                { "command": "browserFixture.itemAction", "when": "view == browserFixture.tree && viewItem == leaf" }
+            ],
+            "commandPalette": [{ "command": "browserFixture.itemAction", "when": "false" }]
+        }
+    }
+}

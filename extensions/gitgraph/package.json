@@ -1,0 +1,20 @@
+{
+    "name": "gitgraph",
+    "publisher": "tiny-vsc",
+    "displayName": "Git Graph",
+    "description": "Commit graph, the Git repository view with branches, tags, stashes, remotes and worktrees, and GitFlow.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "SCM Providers"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ],
+    "extensionDependencies": [
+        "tiny-vsc.git"
+    ]
+}

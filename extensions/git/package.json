@@ -1,0 +1,17 @@
+{
+    "name": "git",
+    "publisher": "tiny-vsc",
+    "displayName": "Git",
+    "description": "Finds git repositories in the workspace and provides the typed git API the other git extensions build on.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "SCM Providers"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ]
+}

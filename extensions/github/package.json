@@ -1,0 +1,20 @@
+{
+    "name": "github",
+    "publisher": "tiny-vsc",
+    "displayName": "GitHub",
+    "description": "Pull requests, issues and GitHub Actions runs, with creating, reviewing and merging pull requests.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "SCM Providers"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ],
+    "extensionDependencies": [
+        "tiny-vsc.git"
+    ]
+}
