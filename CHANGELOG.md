@@ -3,6 +3,12 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.10] - 2026-12-06
+
+### Bug fixes
+
+- **scm**: The commit message box keeps its width when the changes list starts or stops scrolling, for example when you collapse it. Its placeholder is just "Message", so it no longer wraps onto a second line in a narrow sidebar
+
 ## [0.1.9] - 2026-12-05
 
 ### Features
