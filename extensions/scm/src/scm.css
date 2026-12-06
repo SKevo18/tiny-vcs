@@ -2,6 +2,11 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    /*
+     * The scrollbar takes its 10px even with nothing to scroll, so the list overflowing doesn't narrow the commit
+     * input. WebKit ignores scrollbar-gutter for styled scrollbars.
+     */
+    overflow-y: scroll;
     position: relative;
 }
 
@@ -10,7 +15,8 @@
 }
 
 .scm-editor {
-    padding: 0 12px 6px 20px;
+    /* 2px plus the view's 10px scrollbar make the 12px right margin. */
+    padding: 0 2px 6px 20px;
     display: flex;
     flex-direction: column;
     gap: 6px;

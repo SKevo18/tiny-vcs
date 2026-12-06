@@ -2,7 +2,6 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { activeRepository, closedRepositories, type Repository, repositories, selectRepository } from '@ext/git/src/repository';
 import { executeCommand } from '@/lib/commands';
 import { pluralize } from '@/lib/format';
-import { keybindingFor } from '@/lib/keybindings';
 import { showContextMenu } from '@/workbench/contextmenu';
 import { Button, Codicon, EmptyState, IconLabel, Toolbar } from '@/workbench/ui';
 import { workspace } from '@/workspace';
@@ -15,17 +14,10 @@ import { buildRows, isCollapsed, toggleCollapsed } from './rows';
 import { publishRepository, syncRepository } from './sync';
 import { fitTextarea, refitOnResize } from './autosize';
 
-function placeholder(repo: Repository): string {
-    const keys = (keybindingFor('git.commit') ?? '').replace('\u21b5', 'Enter');
-    const branch = repo.status()?.branch;
-    const target = branch?.head && !branch.detached ? ` on "${branch.head}"` : '';
-    return keys ? `Message (${keys} to commit${target})` : 'Message';
-}
-
 function CommitInput(props: { repo: Repository }) {
     let textarea!: HTMLTextAreaElement;
     onMount(() => onCleanup(refitOnResize(textarea)));
-    createEffect(on([() => commitMessage(props.repo), () => placeholder(props.repo)], () => queueMicrotask(() => fitTextarea(textarea))));
+    createEffect(on(() => commitMessage(props.repo), () => queueMicrotask(() => fitTextarea(textarea))));
     createEffect(on(() => props.repo.status()?.state, () => void prefillMergeMessage(props.repo)));
     return (
         <div class="scm-input" data-context="scmInputFocus">
@@ -34,7 +26,7 @@ function CommitInput(props: { repo: Repository }) {
                 class="textarea scm-textarea"
                 rows={1}
                 spellcheck={false}
-                placeholder={placeholder(props.repo)}
+                placeholder="Message"
                 value={commitMessage(props.repo)}
                 onFocus={() => selectRepository(props.repo.root)}
                 onInput={(e) => {
