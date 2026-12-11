@@ -1,4 +1,9 @@
 import * as monaco from 'monaco-editor';
+import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
+import CssWorker from 'monaco-editor/languages/features/css/css.worker.js?worker';
+import HtmlWorker from 'monaco-editor/languages/features/html/html.worker.js?worker';
+import JsonWorker from 'monaco-editor/languages/features/json/json.worker.js?worker';
+import TsWorker from 'monaco-editor/languages/features/typescript/ts.worker.js?worker';
 import { executeCommand, registerCommandFallback } from '../lib/commands';
 import { evaluateWhen } from '../lib/context';
 import { settingsJsonSchema } from '../lib/settings-schema';
@@ -20,8 +25,35 @@ const KEYBINDINGS_SCHEMA = {
     },
 };
 
-/** Configures Monaco's built-in JSON and TypeScript services. */
+/**
+ * Monaco loads its editor worker (diffs, links, word completions) from a bare `new URL(..., import.meta.url)`,
+ * which Vite copies as an unbundled asset that cannot load, so every worker is bundled here instead.
+ * Once `getWorker` exists the language services ask it too, so their labels are covered with the same files
+ * their own worker managers reference.
+ */
+function createWorker(label: string): Worker {
+    switch (label) {
+        case 'json':
+            return new JsonWorker({ name: label });
+        case 'css':
+        case 'scss':
+        case 'less':
+            return new CssWorker({ name: label });
+        case 'html':
+        case 'handlebars':
+        case 'razor':
+            return new HtmlWorker({ name: label });
+        case 'typescript':
+        case 'javascript':
+            return new TsWorker({ name: label });
+        default:
+            return new EditorWorker({ name: label });
+    }
+}
+
+/** Configures Monaco's workers and its built-in JSON and TypeScript services. */
 export function configureMonaco(): void {
+    globalThis.MonacoEnvironment = { getWorker: (_workerId, label) => createWorker(label) };
     monaco.json.jsonDefaults.setDiagnosticsOptions({
         validate: true,
         allowComments: true,
