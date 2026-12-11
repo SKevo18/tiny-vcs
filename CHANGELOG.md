@@ -3,6 +3,12 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.15] - 2026-12-11
+
+### Features
+
+- **editor**: Follow files changed on disk and ask before overwriting unsaved changes
+
 ## [0.1.14] - 2026-12-11
 
 ### Features
