@@ -3,10 +3,11 @@ import * as monaco from 'monaco-editor';
 import { type Accessor, createSignal, type Setter } from 'solid-js';
 import { bus } from '../lib/bus';
 import { type Debounced, debounce } from '../lib/emitter';
+import { errorMessage } from '../lib/format';
 import { basename } from '../lib/paths';
 import { call, isTauri, on } from '../lib/rpc';
 import { setting } from '../lib/settings';
-import { notify } from '../workbench/notifications';
+import { dismiss, notify, toasts } from '../workbench/notifications';
 import { showInputBox } from '../workbench/quickinput';
 import { applyText, formatDocument } from './format';
 import { ensureHighlighting } from './highlight';
@@ -96,6 +97,14 @@ function track(doc: TextDocument) {
     doc.model.onDidChangeLanguage((e) => doc.setLanguageId(e.newLanguage));
 }
 
+/** Follows the file of a document, wherever it lives, so changes made outside the editor reach it. */
+function watchFile(path: string, watch: boolean) {
+    call(watch ? 'workspace.watchFile' : 'workspace.unwatchFile', { path }).catch((err: unknown) => {
+        // The document still works, it only misses changes made outside the editor.
+        console.warn(`cannot ${watch ? 'watch' : 'unwatch'} ${path}`, err);
+    });
+}
+
 function createDocument(path: string, content: string, languageId: string, file?: FileContent): TextDocument {
     const model = monaco.editor.createModel(content, languageId, modelUri(path));
     applyIndentation(model, languageId);
@@ -120,6 +129,7 @@ function createDocument(path: string, content: string, languageId: string, file?
     };
     track(doc);
     documents.set(path, doc);
+    if (!isUntitled(path)) watchFile(path, true);
     setVersion((v) => v + 1);
     return doc;
 }
@@ -160,6 +170,8 @@ export function releaseDocument(path: string): void {
         doc.model.dispose();
         documents.delete(path);
         chosenLanguage.delete(path);
+        settleConflict(path);
+        if (!isUntitled(path)) watchFile(path, false);
         setVersion((v) => v + 1);
     }
 }
@@ -219,46 +231,65 @@ function applySaveParticipants(doc: TextDocument) {
     if (text !== original) applyText(doc.model, text);
 }
 
-const saving = new Map<string, Promise<void>>();
+type SaveReason = 'explicit' | 'auto';
+
+/** Saves in progress. They never reject, so anyone may wait for one. */
+const saving = new Map<string, Promise<boolean>>();
 
 /**
  * Writes a document to disk. Explicit saves also format (`editor.formatOnSave`) and run the
- * whitespace save rules. Auto saves after a delay skip formatting, like VS Code.
+ * whitespace save rules. Auto saves after a delay skip formatting, like VS Code. When the file
+ * changed on disk since the document last read or wrote it, the save stops and asks whether to
+ * overwrite it, unless `overwrite` is set.
  */
-export async function saveDocument(path: string, reason: 'explicit' | 'auto' = 'explicit'): Promise<boolean> {
+export async function saveDocument(path: string, reason: SaveReason = 'explicit', overwrite = false): Promise<boolean> {
     const doc = documents.get(path);
     if (!doc || isUntitled(path)) return false;
-    const inFlight = saving.get(path);
-    if (inFlight) await inFlight;
-    const run = (async () => {
-        doc.autosave.cancel();
+    await saving.get(path);
+    const run = writeDocument(doc, reason, overwrite);
+    saving.set(path, run);
+    try {
+        return await run;
+    } finally {
+        if (saving.get(path) === run) saving.delete(path);
+    }
+}
+
+async function writeDocument(doc: TextDocument, reason: SaveReason, overwrite: boolean): Promise<boolean> {
+    doc.autosave.cancel();
+    try {
+        if (!overwrite && (await changedOnDisk(doc))) {
+            // An auto save waits for the user to settle the conflict, a save the user asked for asks again.
+            promptConflict(doc, reason === 'explicit');
+            return false;
+        }
         if (reason === 'explicit') {
             applySaveParticipants(doc);
-            if (setting<boolean>('editor.formatOnSave', doc.languageId())) await formatDocument(doc.model, path, true);
+            if (setting<boolean>('editor.formatOnSave', doc.languageId())) await formatDocument(doc.model, doc.path, true);
         }
         const content = doc.model.getValue();
         const versionAtSave = doc.model.getAlternativeVersionId();
-        const stat = await call<{ mtime: number } | null>('fs.writeFile', { path, content, encoding: doc.encoding, bom: doc.bom });
+        const stat = await call<{ mtime: number } | null>('fs.writeFile', { path: doc.path, content, encoding: doc.encoding, bom: doc.bom });
         doc.mtime = stat?.mtime ?? doc.mtime;
         doc.savedVersion = versionAtSave;
-        const dirty = doc.model.getAlternativeVersionId() !== versionAtSave;
-        doc.setDirty(dirty);
+        doc.setDirty(doc.model.getAlternativeVersionId() !== versionAtSave);
         setVersion((v) => v + 1);
-        bus.fileSaved.fire({ path, content });
+        settleConflict(doc.path);
+        bus.fileSaved.fire({ path: doc.path, content });
         if (setting<boolean>('localHistory.enabled')) {
-            call('history.add', { path, content, source: reason }).catch((err: unknown) => console.warn('local history failed', err));
+            call('history.add', { path: doc.path, content, source: reason }).catch((err: unknown) => console.warn('local history failed', err));
         }
-    })();
-    saving.set(path, run);
-    try {
-        await run;
         return true;
     } catch (err) {
-        notify.error(`Failed to save '${basename(path)}': ${err instanceof Error ? err.message : String(err)}`);
+        notify.error(`Failed to save '${basename(doc.path)}': ${errorMessage(err)}`);
         return false;
-    } finally {
-        saving.delete(path);
     }
+}
+
+/** Whether the file changed on disk since the document last read or wrote it. A deleted file did not. */
+async function changedOnDisk(doc: TextDocument): Promise<boolean> {
+    const stat = await call<{ mtime: number } | null>('fs.stat', { path: doc.path });
+    return stat !== null && stat.mtime !== doc.mtime;
 }
 
 /** Saves an untitled or existing document under a new path. */
@@ -305,39 +336,103 @@ export async function revertDocument(path: string): Promise<void> {
     if (!doc) return;
     if (isUntitled(path)) {
         doc.model.setValue('');
-    } else {
-        const file = await call<FileContent>('fs.readFile', { path });
-        applyText(doc.model, file.content);
-        doc.mtime = file.mtime;
+        markSaved(doc, doc.mtime);
+        return;
     }
+    const file = await call<FileContent>('fs.readFile', { path });
+    applyText(doc.model, file.content);
+    markSaved(doc, file.mtime);
+}
+
+/** Records that the document holds what its file held at `mtime`. */
+function markSaved(doc: TextDocument, mtime: number) {
+    doc.mtime = mtime;
     doc.savedVersion = doc.model.getAlternativeVersionId();
     doc.setDirty(false);
     setVersion((v) => v + 1);
+    settleConflict(doc.path);
 }
 
-async function reloadFromDisk(doc: TextDocument) {
+/** Conflict notifications by path, kept after the user closes one until the document matches its file again. */
+const conflicts = new Map<string, number>();
+
+/**
+ * Asks whether to overwrite the changed file with the unsaved changes or to load it and discard them, like VS Code's
+ * save conflict. A document has one notification at a time. `again` shows it again after the user closed it.
+ */
+function promptConflict(doc: TextDocument, again: boolean) {
+    const shown = conflicts.get(doc.path);
+    if (shown !== undefined && (!again || toasts().some((toast) => toast.id === shown))) return;
+    const name = basename(doc.path);
+    // Both actions skip a document that was closed meanwhile, since the notification center keeps them clickable.
+    const id = notify.warn(`'${name}' changed on disk and has unsaved changes. Overwrite the file with your changes, or load it from disk and discard them?`, {
+        actions: [
+            { label: 'Overwrite', primary: true, run: () => documents.get(doc.path) === doc && saveDocument(doc.path, 'explicit', true) },
+            {
+                label: 'Load from Disk',
+                primary: true,
+                run: () => documents.get(doc.path) === doc && revertDocument(doc.path).catch((err: unknown) => notify.error(`Failed to load '${name}': ${errorMessage(err)}`)),
+            },
+        ],
+    });
+    conflicts.set(doc.path, id);
+}
+
+function settleConflict(path: string) {
+    const id = conflicts.get(path);
+    if (id === undefined) return;
+    conflicts.delete(path);
+    dismiss(id);
+}
+
+/**
+ * Brings a document in line with its file after a change outside the editor. A document without unsaved changes
+ * takes the new content, one with them asks which side wins.
+ */
+async function followDisk(doc: TextDocument) {
+    await saving.get(doc.path);
+    let file: FileContent;
     try {
-        const file = await call<FileContent>('fs.readFile', { path: doc.path });
-        if (doc.dirty() || file.binary || file.content === doc.model.getValue()) return;
-        applyText(doc.model, file.content);
-        doc.mtime = file.mtime;
-        doc.savedVersion = doc.model.getAlternativeVersionId();
-        doc.setDirty(false);
-        setVersion((v) => v + 1);
+        file = await call<FileContent>('fs.readFile', { path: doc.path });
     } catch (err) {
         // The file was deleted or renamed outside the editor. The open document keeps its content.
         console.debug(`not reloading ${doc.path}`, err);
+        return;
+    }
+    if (file.binary || documents.get(doc.path) !== doc) return;
+    if (file.content === doc.model.getValue()) {
+        markSaved(doc, file.mtime);
+    } else if (!doc.dirty()) {
+        applyText(doc.model, file.content);
+        markSaved(doc, file.mtime);
+    } else if (file.mtime !== doc.mtime) {
+        promptConflict(doc, true);
     }
 }
 
-on<{ changes: { path: string; kind: string }[]; overflow: boolean }>('fs.changed', ({ changes, overflow }) => {
-    if (overflow) {
-        for (const doc of documents.values()) if (!isUntitled(doc.path)) void reloadFromDisk(doc);
+/** Documents comparing themselves with their file, mapped to whether another change arrived meanwhile. */
+const following = new Map<string, boolean>();
+
+/** Runs {@link followDisk} once at a time per document, so an older read never lands after a newer one. */
+async function follow(doc: TextDocument) {
+    if (following.has(doc.path)) {
+        following.set(doc.path, true);
         return;
     }
-    for (const change of changes) {
-        const doc = documents.get(change.path);
-        if (doc && change.kind !== 'remove') void reloadFromDisk(doc);
+    following.set(doc.path, false);
+    try {
+        await followDisk(doc);
+    } finally {
+        const again = following.get(doc.path);
+        following.delete(doc.path);
+        if (again && documents.get(doc.path) === doc) void follow(doc);
+    }
+}
+
+on<{ paths: string[] }>('fs.fileChanged', ({ paths }) => {
+    for (const path of paths) {
+        const doc = documents.get(path);
+        if (doc) void follow(doc);
     }
 });
 

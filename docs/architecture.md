@@ -27,7 +27,7 @@ Methods are `<namespace>.<method>`:
 | --- | --- |
 | `app` | `info` |
 | `fs` | `readDir`, `stat`, `readFile` (decodes, detects binary), `readBinary` (base64), `writeFile`, `createFile`, `createDir`, `rename`, `copy`, `delete` (trash by default), `reveal`, `openExternal` |
-| `workspace` | `open {root, index}`, `close {root}`. Opening starts the file watcher and the file index |
+| `workspace` | `open {root, index}`, `close {root}`. Opening starts the file watcher and the file index. `watchFile {path}`, `unwatchFile {path}` follow one file wherever it lives, like an open document |
 | `index` | `build`, `find {root, query, limit}` (fuzzy, returns UTF-16 match positions), `status`, `list` |
 | `search` | `start {searchId, root, query, includes, excludes, useIgnoreFiles, maxResults}`, `cancel`, `replace` |
 | `git` | `exec {repo, args, stdin?, env?}` (any git command), `status`, `log`, `show {repo, rev, path}`, `blame`, `stats`, `languages`, `repos` |
@@ -50,6 +50,7 @@ Events (`on(topic, fn)`):
 | Topic | Payload |
 | --- | --- |
 | `fs.changed` | `{root, changes: [{path, kind: create/modify/remove/rename}], overflow}` |
+| `fs.fileChanged` | `{paths}`, files watched with `workspace.watchFile` that changed, under the paths given there |
 | `git.changed` | `{root}`, fired when HEAD, refs or the index change |
 | `index.ready` | `{root, count, elapsedMs}` |
 | `search.results` / `search.done` | streamed matches of a running search |

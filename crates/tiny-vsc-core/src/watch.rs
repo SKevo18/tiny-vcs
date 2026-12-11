@@ -27,10 +27,29 @@ struct WatchEntry {
     _debouncer: Debouncer<notify::RecommendedWatcher, NoCache>,
 }
 
-/// Active watchers, keyed by canonical workspace root.
+/// Active watchers, keyed by canonical workspace root, and the watched files.
 #[derive(Default)]
 pub(crate) struct Watchers {
     map: Mutex<HashMap<PathBuf, WatchEntry>>,
+    files: FileWatches,
+}
+
+/// Files followed with `workspace.watchFile`, like documents open in editors, wherever they live and through
+/// symlinks. One non-recursive watcher on the folders that hold them reports their changes as `fs.fileChanged`,
+/// under the paths the frontend gave.
+#[derive(Default)]
+struct FileWatches {
+    /// Also serializes `watchFile` and `unwatchFile`. The event handler only takes `files`.
+    debouncer: Mutex<Option<Debouncer<notify::RecommendedWatcher, NoCache>>>,
+    files: Arc<Mutex<WatchedFiles>>,
+}
+
+#[derive(Default)]
+struct WatchedFiles {
+    /// Each path the frontend watches, with its canonical file and how many times it watches it.
+    paths: HashMap<String, (PathBuf, usize)>,
+    /// Watched folders, with how many watched paths live in each.
+    dirs: HashMap<PathBuf, usize>,
 }
 
 #[derive(Deserialize)]
@@ -44,6 +63,11 @@ struct OpenParams {
 #[derive(Deserialize)]
 struct RootParams {
     root: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct FileParams {
+    path: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -73,6 +97,16 @@ pub(crate) async fn dispatch(core: &Core, name: &str, p: Value) -> RpcResult {
         "close" => {
             let RootParams { root } = params(p)?;
             close(core, &root);
+            reply(())
+        }
+        "watchFile" => {
+            let FileParams { path } = params(p)?;
+            watch_file(core, path)?;
+            reply(())
+        }
+        "unwatchFile" => {
+            let FileParams { path } = params(p)?;
+            unwatch_file(core, &path);
             reply(())
         }
         _ => Err(RpcError::unknown_method(name)),
@@ -135,6 +169,118 @@ fn close(core: &Core, root: &Path) {
     if entry.refs == 0 {
         map.remove(root);
         core.inner.indexes.remove(root);
+    }
+}
+
+/// The real path of a file, through symlinks. A missing file resolves through its folder, so its
+/// watch notices when the file comes back.
+fn canonical_file(path: &Path) -> Result<PathBuf, RpcError> {
+    if let Ok(real) = dunce_canonicalize(path) {
+        return Ok(real);
+    }
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Err(RpcError::failed(format!("cannot watch {}", path.display())));
+    };
+    Ok(dunce_canonicalize(parent)?.join(name))
+}
+
+fn file_debouncer(core: &Core, files: &Arc<Mutex<WatchedFiles>>) -> Result<Debouncer<notify::RecommendedWatcher, NoCache>, RpcError> {
+    let weak: Weak<Inner> = Arc::downgrade(&core.inner);
+    let files = Arc::clone(files);
+    let config = Config::default().with_timeout(Duration::from_millis(150));
+    new_debouncer_opt::<_, notify::RecommendedWatcher, NoCache>(
+        config,
+        move |result: DebounceEventResult| {
+            let Some(inner) = weak.upgrade() else { return };
+            match result {
+                Ok(events) => {
+                    let paths = changed_files(&files.lock(), &events);
+                    if !paths.is_empty() {
+                        Core { inner }.emit("fs.fileChanged", &json!({ "paths": paths }));
+                    }
+                }
+                Err(errors) => {
+                    // The watcher keeps running after transient errors such as a vanished folder.
+                    for err in errors {
+                        tracing::warn!("file watch error: {err}");
+                    }
+                }
+            }
+        },
+        NoCache,
+    )
+    .map_err(|e| RpcError::failed(format!("cannot watch files: {e}")))
+}
+
+/// The watched paths that `events` touch. A rescan, after the system dropped events, reports all of them.
+fn changed_files(files: &WatchedFiles, events: &[DebouncedEvent]) -> Vec<String> {
+    let rescan = events.iter().any(|e| e.event.need_rescan());
+    let touches = |file: &Path| events.iter().any(|e| change_kind(e.event.kind).is_some() && e.event.paths.iter().any(|path| path == file));
+    files.paths.iter().filter(|(_, (file, _))| rescan || touches(file)).map(|(path, _)| path.clone()).collect()
+}
+
+/// Forgets one watched path in `dir`. Returns whether no watched path is left there.
+fn release_dir(files: &mut WatchedFiles, dir: &Path) -> bool {
+    let Some(count) = files.dirs.get_mut(dir) else { return false };
+    *count = count.saturating_sub(1);
+    if *count > 0 {
+        return false;
+    }
+    files.dirs.remove(dir);
+    true
+}
+
+fn watch_file(core: &Core, path: String) -> Result<(), RpcError> {
+    let watches = &core.inner.watchers.files;
+    let mut debouncer = watches.debouncer.lock();
+    if let Some((_, count)) = watches.files.lock().paths.get_mut(&path) {
+        *count += 1;
+        return Ok(());
+    }
+    let file = canonical_file(Path::new(&path))?;
+    let Some(dir) = file.parent().map(Path::to_path_buf) else {
+        return Err(RpcError::failed(format!("cannot watch {path}")));
+    };
+    let first_in_dir = {
+        let mut files = watches.files.lock();
+        let count = files.dirs.entry(dir.clone()).or_default();
+        *count += 1;
+        *count == 1
+    };
+    if first_in_dir {
+        if debouncer.is_none() {
+            *debouncer = Some(file_debouncer(core, &watches.files)?);
+        }
+        if let Some(debouncer) = debouncer.as_mut()
+            && let Err(err) = debouncer.watch(&dir, RecursiveMode::NonRecursive)
+        {
+            release_dir(&mut watches.files.lock(), &dir);
+            return Err(RpcError::failed(format!("cannot watch {}: {err}", dir.display())));
+        }
+    }
+    watches.files.lock().paths.insert(path, (file, 1));
+    Ok(())
+}
+
+fn unwatch_file(core: &Core, path: &str) {
+    let watches = &core.inner.watchers.files;
+    let mut debouncer = watches.debouncer.lock();
+    let unused_dir = {
+        let mut files = watches.files.lock();
+        let Some((_, count)) = files.paths.get_mut(path) else { return };
+        *count -= 1;
+        if *count > 0 {
+            return;
+        }
+        let Some((file, _)) = files.paths.remove(path) else { return };
+        file.parent().filter(|dir| release_dir(&mut files, dir)).map(Path::to_path_buf)
+    };
+    if let Some(dir) = unused_dir
+        && let Some(debouncer) = debouncer.as_mut()
+        && let Err(err) = debouncer.unwatch(&dir)
+    {
+        // The folder may be gone already, which ended its watch anyway.
+        tracing::debug!("cannot unwatch {}: {err}", dir.display());
     }
 }
 
@@ -241,6 +387,28 @@ mod tests {
         assert!(!is_relevant_git_change(Path::new("index.lock")));
         assert!(!is_relevant_git_change(Path::new("objects/ab/cdef")));
         assert!(git_internal(Path::new("/repo/src/git.rs")).is_none());
+    }
+
+    #[test]
+    fn reports_watched_files_under_each_watched_path() {
+        let file = PathBuf::from("/real/notes.txt");
+        let mut files = WatchedFiles::default();
+        files.paths.insert("/real/notes.txt".to_owned(), (file.clone(), 1));
+        files.paths.insert("/link/notes.txt".to_owned(), (file.clone(), 1));
+        files.paths.insert("/real/other.txt".to_owned(), (PathBuf::from("/real/other.txt"), 1));
+        let modify = DebouncedEvent::new(
+            notify::Event::new(EventKind::Modify(ModifyKind::Data(DataChange::Content))).add_path(file),
+            Instant::now(),
+        );
+        let mut changed = changed_files(&files, &[modify]);
+        changed.sort();
+        assert_eq!(changed, ["/link/notes.txt", "/real/notes.txt"]);
+
+        let rescan = DebouncedEvent::new(
+            notify::Event::new(EventKind::Other).set_flag(notify::event::Flag::Rescan).add_path(PathBuf::from("/")),
+            Instant::now(),
+        );
+        assert_eq!(changed_files(&files, &[rescan]).len(), 3);
     }
 
     #[test]
