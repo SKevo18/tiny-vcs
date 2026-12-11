@@ -3,6 +3,12 @@
 All notable changes to Tiny VSC are listed here. The format follows [Keep a Changelog](https://keepachangelog.com)
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.1.16] - 2026-12-11
+
+### Bug fixes
+
+- **editor**: Bundle the Monaco editor worker so diffs render
+
 ## [0.1.15] - 2026-12-11
 
 ### Features
