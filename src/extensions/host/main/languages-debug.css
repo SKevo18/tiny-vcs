@@ -1,0 +1,5 @@
+.debug-inline-value {
+    color: var(--vscode-editor-inlineValuesForeground, rgba(255, 255, 255, 0.5));
+    background-color: var(--vscode-editor-inlineValuesBackground, rgba(255, 200, 0, 0.2));
+    margin-left: 4px;
+}

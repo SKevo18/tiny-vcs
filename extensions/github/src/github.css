@@ -1,0 +1,729 @@
+.gh-account {
+    flex-shrink: 0;
+}
+
+.gh-account-icon {
+    margin-left: auto;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-list {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 4px;
+}
+
+.gh-row {
+    min-width: 0;
+}
+
+.gh-row > .codicon,
+.gh-row > .gh-avatar {
+    flex-shrink: 0;
+}
+
+.gh-row-label {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gh-row-description {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-left: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.9em;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-row-trailing {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-number {
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-count {
+    margin-left: auto;
+}
+
+.gh-inline-icon {
+    vertical-align: text-bottom;
+    font-size: 12px !important;
+}
+
+.gh-message {
+    min-height: var(--row-height);
+    line-height: var(--row-height);
+    padding-right: 8px;
+    color: var(--vscode-descriptionForeground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gh-message-error,
+.gh-error-text {
+    color: var(--vscode-errorForeground);
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.gh-branch-empty {
+    padding: 6px 20px 10px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-branch-empty p {
+    margin: 0 0 8px;
+}
+
+.gh-branch-empty .button {
+    width: 100%;
+}
+
+.gh-avatar {
+    border-radius: 50%;
+    flex-shrink: 0;
+    object-fit: cover;
+    vertical-align: middle;
+}
+
+.gh-avatar-fallback {
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-tone-success {
+    color: var(--vscode-charts-green);
+}
+
+.gh-tone-failure {
+    color: var(--vscode-charts-red);
+}
+
+.gh-tone-pending {
+    color: var(--vscode-charts-yellow);
+}
+
+.gh-tone-neutral {
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-state-open {
+    color: var(--vscode-charts-green);
+}
+
+.gh-state-draft,
+.gh-state-closed.gh-issue {
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-state-merged {
+    color: var(--vscode-charts-purple);
+}
+
+.gh-state-closed {
+    color: var(--vscode-charts-red);
+}
+
+/* Markdown */
+.gh-markdown {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.gh-markdown > :first-child {
+    margin-top: 0;
+}
+
+.gh-markdown > :last-child {
+    margin-bottom: 0;
+}
+
+.gh-markdown h1,
+.gh-markdown h2 {
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.gh-markdown h1 {
+    font-size: 1.6em;
+}
+
+.gh-markdown h2 {
+    font-size: 1.35em;
+}
+
+.gh-markdown h3 {
+    font-size: 1.15em;
+}
+
+.gh-markdown code {
+    padding: 1px 4px;
+    border-radius: 3px;
+    font-size: 0.92em;
+    background: var(--vscode-textCodeBlock-background);
+    color: var(--vscode-textPreformat-foreground);
+}
+
+.gh-markdown pre {
+    padding: 8px 12px;
+    overflow: auto;
+    border-radius: 3px;
+    background: var(--vscode-textCodeBlock-background);
+}
+
+.gh-markdown pre code {
+    padding: 0;
+    background: none;
+    color: inherit;
+}
+
+.gh-markdown blockquote {
+    margin: 0 0 1em;
+    padding: 0 12px;
+    border-left: 4px solid var(--vscode-textBlockQuote-border);
+    background: var(--vscode-textBlockQuote-background);
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-markdown img {
+    max-width: 100%;
+}
+
+.gh-markdown table {
+    border-collapse: collapse;
+    margin-bottom: 1em;
+}
+
+.gh-markdown th,
+.gh-markdown td {
+    padding: 4px 10px;
+    border: 1px solid var(--vscode-panel-border);
+}
+
+.gh-markdown ul,
+.gh-markdown ol {
+    padding-left: 2em;
+}
+
+.gh-markdown hr {
+    border: none;
+    border-top: 1px solid var(--vscode-panel-border);
+}
+
+/* Pages */
+.gh-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: auto;
+    background: var(--vscode-editor-background);
+    color: var(--vscode-editor-foreground);
+}
+
+.gh-page-message {
+    padding: 20px 32px;
+}
+
+.gh-page-header {
+    padding: 16px 32px 12px;
+    flex-shrink: 0;
+}
+
+.gh-title {
+    margin: 0 0 8px;
+    font-size: 22px;
+    font-weight: 400;
+    line-height: 1.3;
+}
+
+.gh-title-icon {
+    font-size: 20px !important;
+    vertical-align: -3px;
+}
+
+.gh-subtitle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    line-height: 22px;
+}
+
+.gh-state-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-weight: 600;
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+}
+
+.gh-state-bg-open {
+    background: var(--vscode-charts-green);
+    color: var(--vscode-editor-background);
+}
+
+.gh-state-bg-merged {
+    background: var(--vscode-charts-purple);
+    color: var(--vscode-editor-background);
+}
+
+.gh-state-bg-closed {
+    background: var(--vscode-charts-red);
+    color: var(--vscode-editor-background);
+}
+
+.gh-branch,
+.gh-sha {
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 12px;
+    background: var(--vscode-textCodeBlock-background);
+    color: var(--vscode-textLink-foreground);
+}
+
+.gh-inline-user {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.gh-commit-message {
+    margin: 8px 0 0;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.gh-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    padding: 0 32px;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.gh-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-tab:hover {
+    color: var(--vscode-foreground);
+}
+
+.gh-tab.active {
+    color: var(--vscode-foreground);
+    border-bottom-color: var(--vscode-focusBorder);
+}
+
+.gh-tabs-stat {
+    margin-left: auto;
+    align-self: center;
+    font-size: 12px;
+}
+
+.gh-additions {
+    color: var(--vscode-gitDecoration-addedResourceForeground);
+}
+
+.gh-deletions {
+    color: var(--vscode-gitDecoration-deletedResourceForeground);
+}
+
+.gh-page-content {
+    display: flex;
+    gap: 24px;
+    padding: 16px 32px 32px;
+    align-items: flex-start;
+}
+
+.gh-main {
+    flex: 1;
+    min-width: 0;
+    max-width: 960px;
+}
+
+.gh-sidebar {
+    width: 240px;
+    flex-shrink: 0;
+}
+
+.gh-side-group {
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.gh-side-group h3,
+.gh-jobs h3 {
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-side-group p {
+    margin: 0;
+}
+
+.gh-side-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--row-height);
+}
+
+.gh-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.gh-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 8px;
+    height: 20px;
+    border-radius: 10px;
+    font-size: 12px;
+    border: 1px solid var(--vscode-panel-border);
+}
+
+.gh-label-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+@media (max-width: 760px) {
+    .gh-page-content {
+        flex-direction: column;
+    }
+
+    .gh-sidebar {
+        width: 100%;
+    }
+}
+
+/* Conversation */
+.gh-conversation {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.gh-card {
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 4px;
+    background: var(--vscode-editorWidget-background);
+}
+
+.gh-card-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 4px 12px;
+}
+
+.gh-card-body {
+    padding: 4px 12px 12px;
+}
+
+.gh-timeline-icon {
+    font-size: 16px !important;
+    width: 20px;
+    text-align: center;
+}
+
+.gh-review {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gh-thread {
+    margin-left: 24px;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.gh-thread .gh-card {
+    border: none;
+    border-radius: 0;
+}
+
+.gh-thread-path {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 12px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.gh-hunk {
+    margin: 0;
+    padding: 6px 12px;
+    font-size: 12px;
+    overflow: auto;
+    background: var(--vscode-textCodeBlock-background);
+}
+
+.gh-merge {
+    padding: 12px;
+}
+
+.gh-merge-note {
+    margin: 0 0 10px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-merge-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.gh-select {
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-input-border));
+    border-radius: 2px;
+    background: var(--vscode-dropdown-background, var(--vscode-input-background));
+    color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
+}
+
+.gh-spacer {
+    flex: 1;
+}
+
+.gh-comment-box .textarea {
+    display: block;
+}
+
+.gh-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+/* Files and checks */
+.gh-files,
+.gh-checks {
+    display: flex;
+    flex-direction: column;
+}
+
+.gh-file-row,
+.gh-check-row {
+    padding-left: 8px;
+}
+
+.gh-file-name {
+    flex-shrink: 0;
+}
+
+.gh-diffstat {
+    flex-shrink: 0;
+    margin-left: auto;
+    font-size: 12px;
+}
+
+.gh-file-status {
+    width: 14px;
+    flex-shrink: 0;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.gh-file-added {
+    color: var(--vscode-gitDecoration-addedResourceForeground);
+}
+
+.gh-file-deleted {
+    color: var(--vscode-gitDecoration-deletedResourceForeground);
+}
+
+.gh-file-modified {
+    color: var(--vscode-gitDecoration-modifiedResourceForeground);
+}
+
+.gh-file-renamed {
+    color: var(--vscode-gitDecoration-renamedResourceForeground);
+}
+
+/* Workflow runs */
+.gh-run-page {
+    overflow: hidden;
+}
+
+.gh-run-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    border-top: 1px solid var(--vscode-panel-border);
+}
+
+.gh-jobs {
+    width: 260px;
+    flex-shrink: 0;
+    padding: 12px 0;
+    overflow: auto;
+    border-right: 1px solid var(--vscode-panel-border);
+}
+
+.gh-jobs h3 {
+    padding: 0 16px;
+}
+
+.gh-job-row {
+    padding-left: 16px;
+}
+
+.gh-job-detail {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.gh-steps {
+    flex-shrink: 0;
+    max-height: 35%;
+    overflow: auto;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.gh-step-row {
+    padding-left: 16px;
+}
+
+.gh-log {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: var(--vscode-panel-background);
+}
+
+.gh-log-message {
+    padding: 8px 16px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gh-log-text {
+    margin: 0;
+    padding: 6px 0;
+    font-size: 12px;
+    line-height: 18px;
+}
+
+.gh-log-line {
+    padding-right: 16px;
+    white-space: pre;
+}
+
+.gh-log-number {
+    display: inline-block;
+    width: 52px;
+    padding-right: 12px;
+    text-align: right;
+    color: var(--vscode-editorLineNumber-foreground, var(--vscode-descriptionForeground));
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.gh-log-group {
+    font-weight: 700;
+}
+
+.gh-log-error {
+    color: var(--vscode-errorForeground);
+}
+
+.gh-log-warning {
+    color: var(--vscode-editorWarning-foreground);
+}
+
+.gh-log-command {
+    color: var(--vscode-textLink-foreground);
+}
+
+.gh-log-debug {
+    color: var(--vscode-descriptionForeground);
+}
+
+/* Create form */
+.gh-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 760px;
+    padding: 4px 32px 32px;
+}
+
+.gh-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.gh-field > span {
+    font-weight: 600;
+}
+
+.gh-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.gh-form .gh-form-actions {
+    justify-content: flex-start;
+}
+
+.gh-hidden {
+    display: none !important;
+}
+
+.gh-merge-note:has(+ .gh-hidden) {
+    margin-bottom: 0;
+}
+
+.view-container-top:has(.gh-account) + .view-section {
+    flex-shrink: 0;
+}

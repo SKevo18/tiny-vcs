@@ -1,0 +1,20 @@
+{
+    "name": "insights",
+    "publisher": "tiny-vsc",
+    "displayName": "Repository Insights",
+    "description": "Contribution calendar, contribution index, commits and churn over time, punchcard, hotspots and languages.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "Visualization"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ],
+    "extensionDependencies": [
+        "tiny-vsc.git"
+    ]
+}

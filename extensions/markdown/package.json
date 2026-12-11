@@ -1,0 +1,17 @@
+{
+    "name": "markdown",
+    "publisher": "tiny-vsc",
+    "displayName": "Markdown Preview",
+    "description": "Renders Markdown files in a preview editor with syntax-highlighted code blocks and working links.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "Programming Languages"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ]
+}

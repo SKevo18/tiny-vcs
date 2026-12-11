@@ -1,0 +1,250 @@
+.search-view {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.search-widget {
+    display: flex;
+    align-items: stretch;
+    padding: 0 12px 0 0;
+    flex-shrink: 0;
+}
+
+.search-replace-toggle {
+    width: 16px;
+    margin: 0 2px 0 2px;
+    padding: 0;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--vscode-icon-foreground);
+}
+
+.search-replace-toggle:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+.search-widget-inputs {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.search-input-box {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+.search-input {
+    height: 26px;
+    padding: 3px 4px;
+    line-height: 18px;
+}
+
+.search-input-box.options-1 .search-input {
+    padding-right: 26px;
+}
+
+.search-input-box.options-3 .search-input {
+    padding-right: 70px;
+}
+
+.search-input-box.invalid .search-input {
+    border-color: var(--vscode-inputValidation-errorBorder);
+}
+
+.search-input-options {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    display: flex;
+    gap: 2px;
+}
+
+.search-option {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--vscode-icon-foreground);
+}
+
+.search-option:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+.search-option.checked {
+    background: var(--vscode-inputOption-activeBackground);
+    border-color: var(--vscode-inputOption-activeBorder);
+    color: var(--vscode-inputOption-activeForeground);
+}
+
+.search-validation {
+    margin-top: -1px;
+    padding: 4px 6px;
+    font-size: 12px;
+    line-height: 17px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: var(--vscode-inputValidation-errorBackground);
+    border: 1px solid var(--vscode-inputValidation-errorBorder);
+    color: var(--vscode-foreground);
+}
+
+.search-replace-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.search-replace-row .search-replace-all {
+    flex-shrink: 0;
+    width: 24px;
+}
+
+.search-replace-row .search-replace-all:disabled {
+    opacity: 0.4;
+    background: transparent;
+}
+
+.search-details {
+    flex-shrink: 0;
+    margin: 0 12px 0 20px;
+}
+
+.search-details-toggle {
+    display: flex;
+    justify-content: flex-end;
+    height: 16px;
+    margin-right: -6px;
+}
+
+.search-details-toggle .action-button {
+    height: 16px;
+    width: 18px;
+}
+
+.search-glob {
+    padding-bottom: 6px;
+}
+
+.search-glob-label {
+    font-size: 11px;
+    line-height: 16px;
+    margin: 0 0 3px;
+    color: var(--vscode-foreground);
+}
+
+.search-view .progress-bar {
+    margin-top: 2px;
+}
+
+.search-message {
+    flex-shrink: 0;
+    padding: 0 22px 8px 22px;
+    line-height: 18px;
+    color: var(--vscode-descriptionForeground);
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.search-warning {
+    display: flex;
+    gap: 4px;
+    margin-top: 4px;
+    color: var(--vscode-foreground);
+}
+
+.search-warning .codicon {
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: var(--vscode-editorWarning-foreground);
+}
+
+.search-results {
+    flex: 1;
+    min-height: 0;
+}
+
+.search-tree {
+    outline: none;
+}
+
+.search-row {
+    padding-right: 12px;
+}
+
+.search-file-row {
+    padding-left: 8px;
+}
+
+.search-match-row {
+    padding-left: 38px;
+}
+
+.search-file-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.search-file-dir {
+    margin-left: 6px;
+    font-size: 0.9em;
+    opacity: 0.7;
+}
+
+.search-match-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+}
+
+.search-match-hit {
+    background: var(--vscode-editor-findMatchHighlightBackground);
+}
+
+.search-match-removed {
+    text-decoration: line-through;
+    background: var(--vscode-diffEditor-removedTextBackground);
+}
+
+.search-match-inserted {
+    background: var(--vscode-diffEditor-insertedTextBackground);
+}
+
+.search-row-actions {
+    display: none;
+    flex-shrink: 0;
+}
+
+.search-row:hover .search-row-actions,
+.search-tree:focus .search-row.focused .search-row-actions {
+    display: flex;
+}
+
+.search-row:hover .search-count,
+.search-tree:focus .search-row.focused .search-count {
+    display: none;
+}
+
+.search-count {
+    flex-shrink: 0;
+}

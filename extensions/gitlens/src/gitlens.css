@@ -1,0 +1,309 @@
+.monaco-editor .gitlens-inline-blame {
+    color: color-mix(in srgb, var(--vscode-editor-foreground) 40%, transparent);
+    font-style: normal;
+    font-weight: normal;
+    white-space: pre;
+    cursor: default;
+}
+
+.monaco-editor .gitlens-blame-gutter {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 30ch;
+    margin-right: 1.5ch;
+    padding: 0 1ch 0 0.6ch;
+    border-left: 2px solid transparent;
+    overflow: hidden;
+    white-space: pre;
+    text-overflow: ellipsis;
+    vertical-align: top;
+    color: color-mix(in srgb, var(--vscode-editor-foreground) 55%, transparent);
+    background: color-mix(in srgb, var(--vscode-editor-foreground) 4%, transparent);
+    font-style: normal;
+    font-weight: normal;
+    cursor: pointer;
+}
+
+.monaco-editor .gitlens-blame-gutter.first {
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vscode-editor-foreground) 10%, transparent);
+}
+
+.monaco-editor .gitlens-heat-new {
+    border-left-color: var(--vscode-editorGutter-addedBackground);
+}
+
+.monaco-editor .gitlens-heat-0 {
+    border-left-color: var(--vscode-charts-orange);
+}
+
+.monaco-editor .gitlens-heat-1 {
+    border-left-color: color-mix(in srgb, var(--vscode-charts-orange) 85%, var(--vscode-charts-blue));
+}
+
+.monaco-editor .gitlens-heat-2 {
+    border-left-color: color-mix(in srgb, var(--vscode-charts-orange) 70%, var(--vscode-charts-blue));
+}
+
+.monaco-editor .gitlens-heat-3 {
+    border-left-color: color-mix(in srgb, var(--vscode-charts-orange) 50%, var(--vscode-charts-blue));
+}
+
+.monaco-editor .gitlens-heat-4 {
+    border-left-color: color-mix(in srgb, var(--vscode-charts-orange) 30%, var(--vscode-charts-blue));
+}
+
+.monaco-editor .gitlens-heat-5 {
+    border-left-color: color-mix(in srgb, var(--vscode-charts-orange) 15%, var(--vscode-charts-blue));
+}
+
+.monaco-editor .gitlens-heat-6,
+.monaco-editor .gitlens-heat-7 {
+    border-left-color: color-mix(in srgb, var(--vscode-charts-blue) 70%, transparent);
+}
+
+/* Change markers in the line decorations gutter, sized like VS Code's dirty diff bars. */
+.monaco-editor .margin-view-overlays .gitlens-dirty {
+    box-sizing: border-box;
+    width: 3px !important;
+    margin-left: 5px;
+    cursor: pointer;
+    transition: width 80ms linear;
+}
+
+.monaco-editor .margin-view-overlays .gitlens-dirty:hover {
+    width: 6px !important;
+    margin-left: 3px;
+}
+
+.monaco-editor .gitlens-dirty-added {
+    background: var(--vscode-editorGutter-addedBackground);
+}
+
+.monaco-editor .gitlens-dirty-modified {
+    background: var(--vscode-editorGutter-modifiedBackground);
+}
+
+.monaco-editor .margin-view-overlays .gitlens-dirty-deleted {
+    width: 8px !important;
+    margin-left: 4px;
+}
+
+.monaco-editor .gitlens-dirty-deleted::after {
+    content: '';
+    position: absolute;
+    bottom: -4px;
+    left: 0;
+    width: 0;
+    height: 0;
+    z-index: 9;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-left: 4px solid var(--vscode-editorGutter-deletedBackground);
+}
+
+.monaco-editor .gitlens-dirty-deleted.top::after {
+    top: -4px;
+    bottom: auto;
+}
+
+/* Inline peek of a change. */
+.gitlens-peek-zone {
+    z-index: 10;
+}
+
+.gitlens-peek {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    box-sizing: border-box;
+    border-top: 2px solid var(--vscode-editorGutter-modifiedBackground);
+    border-bottom: 2px solid var(--vscode-editorGutter-modifiedBackground);
+    background: var(--vscode-editor-background);
+    color: var(--vscode-editor-foreground);
+    font-family: var(--vscode-font-family, system-ui);
+}
+
+.gitlens-peek-added {
+    border-color: var(--vscode-editorGutter-addedBackground);
+}
+
+.gitlens-peek-deleted {
+    border-color: var(--vscode-editorGutter-deletedBackground);
+}
+
+.gitlens-peek-header {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    padding: 0 4px 0 12px;
+    font-size: 13px;
+    background: var(--vscode-editorWidget-background);
+    border-bottom: 1px solid var(--vscode-editorWidget-border);
+}
+
+.gitlens-peek-title {
+    white-space: nowrap;
+}
+
+.gitlens-peek-description {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gitlens-peek-actions .action-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.gitlens-peek-body {
+    flex: 1;
+    overflow: auto;
+    padding: 4px 0;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.gitlens-peek-line {
+    display: flex;
+    white-space: pre;
+}
+
+.gitlens-peek-line.removed {
+    background: var(--vscode-diffEditor-removedTextBackground);
+}
+
+.gitlens-peek-line.inserted {
+    background: var(--vscode-diffEditor-insertedTextBackground);
+}
+
+.gitlens-peek-number {
+    flex-shrink: 0;
+    width: 5ch;
+    padding-right: 1ch;
+    text-align: right;
+    color: var(--vscode-editorLineNumber-foreground);
+}
+
+.gitlens-peek-sign {
+    flex-shrink: 0;
+    width: 2ch;
+    color: var(--vscode-descriptionForeground);
+}
+
+/* Merge conflict blocks. */
+.monaco-editor .gitlens-merge-current-header {
+    background: color-mix(in srgb, var(--vscode-charts-green) 50%, transparent);
+}
+
+.monaco-editor .gitlens-merge-current {
+    background: color-mix(in srgb, var(--vscode-charts-green) 20%, transparent);
+}
+
+.monaco-editor .gitlens-merge-incoming-header {
+    background: color-mix(in srgb, var(--vscode-charts-blue) 50%, transparent);
+}
+
+.monaco-editor .gitlens-merge-incoming {
+    background: color-mix(in srgb, var(--vscode-charts-blue) 20%, transparent);
+}
+
+.monaco-editor .gitlens-merge-base-header {
+    background: color-mix(in srgb, var(--vscode-editor-foreground) 25%, transparent);
+}
+
+.monaco-editor .gitlens-merge-base {
+    background: color-mix(in srgb, var(--vscode-editor-foreground) 10%, transparent);
+}
+
+.monaco-editor .gitlens-merge-label {
+    color: var(--vscode-descriptionForeground);
+    font-style: italic;
+}
+
+/* Revision page and timeline. */
+.gitlens-revision {
+    width: 100%;
+    height: 100%;
+}
+
+.gitlens-timeline-row {
+    padding-left: 20px;
+}
+
+.gitlens-timeline-row .codicon {
+    flex-shrink: 0;
+}
+
+.gitlens-timeline-label {
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gitlens-timeline-description {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.9em;
+    color: var(--vscode-descriptionForeground);
+}
+
+.gitlens-timeline-empty {
+    padding: 6px 20px;
+    color: var(--vscode-descriptionForeground);
+    white-space: normal;
+}
+
+.gitlens-blame-hover {
+    max-width: 520px;
+    padding: 6px 10px;
+    border: 1px solid var(--vscode-editorHoverWidget-border);
+    border-radius: 3px;
+    background: var(--vscode-editorHoverWidget-background);
+    color: var(--vscode-editorHoverWidget-foreground);
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: normal;
+    user-select: text;
+    cursor: default;
+}
+
+.gitlens-blame-hover .codicon {
+    font-size: 13px;
+    vertical-align: text-bottom;
+}
+
+.gitlens-blame-hover-message {
+    margin: 6px 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.gitlens-blame-hover-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding-top: 6px;
+    border-top: 1px solid var(--vscode-editorHoverWidget-border);
+}
+
+.gitlens-blame-hover-footer code {
+    font-family: var(--vscode-editor-font-family);
+}
+
+.gitlens-blame-hover-link {
+    color: var(--vscode-textLink-foreground);
+    text-decoration: none;
+}
+
+.gitlens-blame-hover-link:hover {
+    color: var(--vscode-textLink-activeForeground);
+    text-decoration: underline;
+}

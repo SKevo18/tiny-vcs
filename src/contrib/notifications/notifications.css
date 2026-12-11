@@ -1,0 +1,106 @@
+/* Notification center */
+.notification-center {
+    position: fixed;
+    right: 12px;
+    bottom: 34px;
+    width: 450px;
+    max-height: 60vh;
+    display: flex;
+    flex-direction: column;
+    z-index: 1500;
+    background: var(--vscode-notifications-background);
+    border: 1px solid var(--vscode-notifications-border);
+    border-radius: 4px;
+    box-shadow: 0 4px 16px var(--vscode-widget-shadow);
+    overflow: hidden;
+}
+
+.nc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 35px;
+    padding: 0 8px 0 12px;
+    border-bottom: 1px solid var(--vscode-notifications-border);
+}
+
+.nc-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.nc-list {
+    overflow-y: auto;
+}
+
+.nc-item {
+    display: flex;
+    gap: 8px;
+    padding: 10px 8px 10px 12px;
+    border-bottom: 1px solid var(--vscode-notifications-border);
+}
+
+.nc-item:last-child {
+    border-bottom: none;
+}
+
+.nc-icon {
+    margin-top: 2px;
+}
+
+.nc-item.info .nc-icon {
+    color: var(--vscode-editorInfo-foreground);
+}
+
+.nc-item.warning .nc-icon {
+    color: var(--vscode-editorWarning-foreground);
+}
+
+.nc-item.error .nc-icon {
+    color: var(--vscode-editorError-foreground);
+}
+
+.nc-texts {
+    flex: 1;
+    min-width: 0;
+}
+
+.nc-message {
+    line-height: 20px;
+    overflow-wrap: anywhere;
+}
+
+.nc-detail {
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+    white-space: pre-wrap;
+}
+
+.nc-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.nc-source {
+    display: flex;
+    gap: 10px;
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+
+.nc-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.nc-dismiss {
+    visibility: hidden;
+}
+
+.nc-item:hover .nc-dismiss {
+    visibility: visible;
+}

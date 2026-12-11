@@ -1,0 +1,11 @@
+.tree-indicator {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 4px;
+    flex-shrink: 0;
+    opacity: 0.7;
+}
+
+.tree-indicator .codicon {
+    font-size: 12px;
+}

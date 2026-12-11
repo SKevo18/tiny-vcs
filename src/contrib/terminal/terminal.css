@@ -1,0 +1,207 @@
+.terminal-view {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    background: var(--vscode-terminal-background, var(--vscode-panel-background));
+}
+
+.terminal-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    overflow: hidden;
+}
+
+.terminal-group {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+}
+
+.terminal-pane {
+    position: relative;
+    min-width: 0;
+    display: flex;
+    overflow: hidden;
+}
+
+.terminal-pane + .sash + .terminal-pane,
+.terminal-group > .sash + .terminal-pane {
+    border-left: 1px solid var(--vscode-terminal-border, var(--vscode-panel-border));
+}
+
+/* Above xterm's layers and the find widget. */
+.terminal-pane.dropping::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    pointer-events: none;
+    background: var(--vscode-terminal-dropBackground, var(--vscode-editorGroup-dropBackground));
+}
+
+.terminal-slot {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+.terminal-host {
+    width: 100%;
+    height: 100%;
+}
+
+.terminal-host .xterm {
+    height: 100%;
+    padding-left: 8px;
+}
+
+.terminal-host .xterm .xterm-viewport {
+    background-color: var(--vscode-terminal-background, var(--vscode-panel-background)) !important;
+}
+
+.terminal-pane.first .terminal-host .xterm {
+    padding-left: 20px;
+}
+
+.terminal-host .xterm:focus,
+.terminal-host .xterm .xterm-helper-textarea:focus {
+    outline: none;
+}
+
+.terminal-tabs {
+    width: 160px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    border-left: 1px solid var(--vscode-panel-border);
+    padding-top: 2px;
+}
+
+.terminal-tab {
+    padding-left: 8px;
+    color: var(--vscode-foreground);
+}
+
+.terminal-tab .codicon {
+    flex-shrink: 0;
+}
+
+.terminal-tab-group.split .terminal-tab {
+    padding-left: 14px;
+    box-shadow: inset 7px 0 0 -6px var(--vscode-tree-indentGuidesStroke, var(--vscode-panel-border));
+}
+
+.terminal-tab-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.terminal-tab-exited {
+    color: var(--vscode-descriptionForeground);
+}
+
+.terminal-tab-actions {
+    display: none;
+    align-items: center;
+}
+
+.terminal-tab:hover .terminal-tab-actions,
+.terminal-tab.selected .terminal-tab-actions {
+    display: flex;
+}
+
+.terminal-tab:hover .terminal-tab-exited {
+    display: none;
+}
+
+.terminal-find {
+    position: absolute;
+    top: 0;
+    right: 14px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 33px;
+    padding: 0 4px 0 8px;
+    background: var(--vscode-editorWidget-background);
+    color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+    border: 1px solid var(--vscode-editorWidget-border, transparent);
+    border-top: none;
+    box-shadow: 0 0 8px 2px var(--vscode-widget-shadow);
+}
+
+.terminal-find-input {
+    display: flex;
+    align-items: center;
+    width: 220px;
+    height: 24px;
+    padding-right: 2px;
+    background: var(--vscode-input-background);
+    border: 1px solid var(--vscode-input-border, transparent);
+    border-radius: 2px;
+}
+
+.terminal-find-input:focus-within {
+    border-color: var(--vscode-focusBorder);
+}
+
+.terminal-find-input.no-results {
+    border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
+}
+
+.terminal-find-field {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 4px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--vscode-input-foreground);
+    font: inherit;
+}
+
+.terminal-find-field::placeholder {
+    color: var(--vscode-input-placeholderForeground);
+}
+
+.terminal-find-option {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin-left: 1px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+
+.terminal-find-option:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+.terminal-find-option.checked {
+    border-color: var(--vscode-inputOption-activeBorder);
+    background: var(--vscode-inputOption-activeBackground);
+    color: var(--vscode-inputOption-activeForeground, inherit);
+}
+
+.terminal-find-count {
+    min-width: 68px;
+    padding: 0 6px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.terminal-find .action-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}

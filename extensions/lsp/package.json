@@ -1,0 +1,18 @@
+{
+    "name": "lsp",
+    "publisher": "tiny-vsc",
+    "displayName": "Language Servers",
+    "description": "Language Server Protocol client with completion, navigation, refactoring and diagnostics, plus the Problems panel and Outline.",
+    "version": "0.1.0",
+    "engines": {
+        "tiny-vsc": "*"
+    },
+    "categories": [
+        "Programming Languages",
+        "Linters"
+    ],
+    "main": "./src/index.ts",
+    "activationEvents": [
+        "*"
+    ]
+}

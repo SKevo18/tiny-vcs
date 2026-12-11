@@ -1,0 +1,341 @@
+/* Better Comments, colors from aaron-bond.better-comments */
+.monaco-editor .bc-alert {
+    color: #ff2d00 !important;
+}
+
+.monaco-editor .bc-query {
+    color: #3498db !important;
+}
+
+.monaco-editor .bc-strike {
+    color: #474747 !important;
+    text-decoration: line-through;
+}
+
+.monaco-editor .bc-todo {
+    color: #ff8c00 !important;
+}
+
+.monaco-editor .bc-highlight {
+    color: #98c379 !important;
+}
+
+/* Bookmarks */
+.monaco-editor .bookmark-glyph {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--vscode-editorInfo-foreground);
+    font-size: 14px;
+}
+
+.monaco-editor .bookmark-mnemonic::before {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--vscode-editorInfo-foreground);
+    color: var(--vscode-editor-background);
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.bookmark-row {
+    padding-left: 20px;
+}
+
+.bookmark-row-icon {
+    color: var(--vscode-editorInfo-foreground);
+}
+
+.bookmark-row-mnemonic {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--vscode-editorInfo-foreground);
+    color: var(--vscode-editor-background);
+    font-size: 10px;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.bookmark-row-line,
+.bookmark-row-preview {
+    color: var(--vscode-descriptionForeground);
+}
+
+.bookmark-row-preview {
+    margin-left: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+    flex: 1;
+    min-width: 0;
+}
+
+.bookmark-row-remove {
+    visibility: hidden;
+    margin-left: auto;
+}
+
+.bookmark-row:hover .bookmark-row-remove {
+    visibility: visible;
+}
+
+/* Local History */
+.lh-page {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+    min-height: 0;
+}
+
+.lh-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--vscode-editorGroup-border);
+    flex-shrink: 0;
+}
+
+.lh-title {
+    font-weight: 600;
+}
+
+.lh-path {
+    color: var(--vscode-descriptionForeground);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lh-spacer {
+    flex: 1;
+}
+
+.lh-header .button.checked {
+    outline: 1px solid var(--vscode-focusBorder);
+}
+
+.lh-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+}
+
+.lh-list {
+    width: 300px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    border-right: 1px solid var(--vscode-editorGroup-border);
+    background: var(--vscode-sideBar-background);
+}
+
+.lh-row {
+    display: flex;
+    gap: 8px;
+    padding: 4px 10px;
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+
+.lh-row .codicon {
+    margin-top: 2px;
+}
+
+.lh-row:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.lh-row.selected {
+    background: var(--vscode-list-activeSelectionBackground);
+    color: var(--vscode-list-activeSelectionForeground);
+}
+
+.lh-row-texts {
+    flex: 1;
+    min-width: 0;
+}
+
+.lh-row-main,
+.lh-row-detail {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    white-space: nowrap;
+    line-height: 18px;
+}
+
+.lh-row-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lh-row-relative,
+.lh-row-detail {
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+
+.lh-row.selected .lh-row-relative,
+.lh-row.selected .lh-row-detail {
+    color: inherit;
+    opacity: 0.8;
+}
+
+.lh-diff-column {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.lh-diff-titles {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 24px;
+    padding: 0 12px;
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+.lh-diff {
+    flex: 1;
+    min-height: 0;
+}
+
+/* Panel of TODO comments */
+.todo-view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.todo-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px 6px;
+    flex-shrink: 0;
+}
+
+.todo-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 10px;
+    border: 1px solid currentColor;
+    background: transparent;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.todo-chip.selected {
+    border-color: var(--todo-tag-color);
+    background: var(--todo-tag-color);
+    color: var(--vscode-editor-background);
+}
+
+.todo-chip.selected .todo-chip-count {
+    color: inherit;
+}
+
+.todo-chip-count {
+    color: var(--vscode-descriptionForeground);
+    font-weight: 400;
+}
+
+.todo-limit {
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+
+.todo-link {
+    border: none;
+    background: transparent;
+    color: var(--vscode-textLink-foreground);
+}
+
+.todo-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.todo-file-row {
+    padding-left: 8px;
+}
+
+.todo-file-name {
+    flex-shrink: 0;
+}
+
+.todo-file-dir {
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+    min-width: 0;
+}
+
+.todo-item-row {
+    padding-left: 44px;
+}
+
+.todo-tag {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.todo-tag-todo {
+    --todo-tag-color: var(--vscode-charts-blue);
+}
+
+.todo-tag-fixme,
+.todo-tag-bug {
+    --todo-tag-color: var(--vscode-charts-red);
+}
+
+.todo-tag-hack {
+    --todo-tag-color: var(--vscode-charts-orange);
+}
+
+.todo-tag-xxx {
+    --todo-tag-color: var(--vscode-charts-purple);
+}
+
+.todo-tag-todo,
+.todo-tag-fixme,
+.todo-tag-bug,
+.todo-tag-hack,
+.todo-tag-xxx {
+    color: var(--todo-tag-color);
+}
+
+.todo-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+    min-width: 0;
+}
+
+.todo-line {
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
